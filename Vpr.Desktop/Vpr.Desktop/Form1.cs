@@ -12,7 +12,10 @@ namespace VPR
         private System.Windows.Forms.Timer quizTimer = new System.Windows.Forms.Timer(); // Переменная таймера
         private List<VprQuestion> questions = new List<VprQuestion>(); // Список всех вопросов
         private int currentQuestionIndex = 0;                          // Номер текущего вопроса
-        // -----------------------
+                                                                       // -----------------------
+                                                                       // Наш собственный массив для хранения ответов ученика (максимум на 100 вопросов)
+        private string[] savedAnswers = new string[100];
+
 
         public Form1()
         {
@@ -320,39 +323,265 @@ namespace VPR
         {
             if (currentQuestionIndex < questions.Count)
             {
+                Color maiTurquoise = Color.FromArgb(0, 140, 163);
+                Color maiDarkText = Color.FromArgb(45, 52, 54);
+                Color maiLightGray = Color.FromArgb(240, 243, 245);
+
+                int bannerWidth = (int)(this.ClientSize.Width * 0.38);
+                int whiteZoneWidth = this.ClientSize.Width - bannerWidth;
+
+                // ГЕОМЕТРИЯ ЦЕНТРАЛЬНОЙ ЗОНЫ (Для задачи и ответа)
+                int taskTopY = 300;
+                int taskHeight = 300;
+                int labelY = 650;
+                int textBoxY = labelY + 60;
+
+                // =============================================================
+                // 1. ВЕРТИКАЛЬНЫЙ СЧЁТЧИК ЗАДАНИЙ (СПРАВА)
+                // =============================================================
+                Control[] existingPanels = this.Controls.Find("pnlProgressTable", true);
+                if (existingPanels.Length > 0) this.Controls.Remove(existingPanels[0]);
+
+                Panel pnlProgressTable = new Panel();
+                pnlProgressTable.Name = "pnlProgressTable";
+                pnlProgressTable.Size = new Size(65, this.ClientSize.Height - 200);
+
+                int panelX = this.ClientSize.Width - pnlProgressTable.Width - 35;
+                pnlProgressTable.Location = new Point(panelX, 195);
+                pnlProgressTable.BackColor = Color.Transparent;
+                this.Controls.Add(pnlProgressTable);
+
+                int boxWidth = 45;
+                int boxHeight = 45;
+                int gap = 12;
+
+                for (int i = 0; i < questions.Count; i++)
+                {
+                    Label lblBox = new Label();
+                    lblBox.Text = (i + 1).ToString();
+                    lblBox.Size = new Size(boxWidth, boxHeight);
+                    lblBox.Location = new Point(10, i * (boxHeight + gap));
+                    lblBox.TextAlign = ContentAlignment.MiddleCenter;
+                    lblBox.Font = new Font("Segoe UI", 11F, FontStyle.Bold);
+
+                    if (i == currentQuestionIndex)
+                    {
+                        lblBox.BackColor = maiTurquoise;
+                        lblBox.ForeColor = Color.White;
+                    }
+                    else if (i < currentQuestionIndex)
+                    {
+                        lblBox.BackColor = Color.FromArgb(200, 214, 214);
+                        lblBox.ForeColor = maiDarkText;
+                    }
+                    else
+                    {
+                        lblBox.BackColor = maiLightGray;
+                        lblBox.ForeColor = Color.Gray;
+                    }
+
+                    lblBox.BorderStyle = BorderStyle.FixedSingle;
+                    // --- ДОБАВЛЯЕМ КЛИКАБЕЛЬНОСТЬ КУБИКАМ ---
+                    // --- ИНТЕРАКТИВНЫЙ КЛИК С СОХРАНЕНИЕМ ОТВЕТА ---
+                    // --- ИНТЕРАКТИВНЫЙ КЛИК С НАШИМ МАССИВОМ ---
+                    // --- НАДЁЖНЫЙ ИНТЕРАКТИВНЫЙ КЛИК ---
+                    // --- ИДЕАЛЬНЫЙ ИЗОЛИРОВАННЫЙ КЛИК ПО КУБИКАМ ---
+                    // --- ЧИСТЫЙ КЛИК ПО КУБИКАМ (БЕЗ ЗАТИРАНИЯ ПАМЯТИ) ---
+                    lblBox.Cursor = Cursors.Hand;
+                    int questionIndexForClick = i;
+                    lblBox.Click += (s, e) => {
+                        // Сначала принудительно сохраняем то, что сейчас введено на экране, в текущий индекс
+                        Control[] answerBox = this.Controls.Find("tbAnswer", true);
+                        if (answerBox.Length > 0 && answerBox[0] is TextBox tbCurrent)
+                        {
+                            savedAnswers[currentQuestionIndex] = tbCurrent.Text;
+                        }
+
+                        // Переключаем индекс задания на кубик, по которому кликнули
+                        currentQuestionIndex = questionIndexForClick;
+
+                        // Мгновенно перерисовываем экран
+                        ShowCurrentQuestion();
+                    };
+
+
+
+
+                    // ----------------------------------------
+
+                    pnlProgressTable.Controls.Add(lblBox);
+                }
+                pnlProgressTable.BringToFront();
+
+                // =============================================================
+                // 2. НАСТРОЙКА БЛОКА ЗАДАНИЯ (С ИНДЕКСОМ)
+                // =============================================================
                 Control[] rtbs = Controls.Find("rtbQuestion", true);
-                if (rtbs.Length > 0 && rtbs[0] is RichTextBox rtb)
+                if (rtbs.Length > 0 && rtbs[0] is RichTextBox rtb) // Добавили индекс [0]
                 {
                     rtb.Visible = true;
 
-                    // 1. Возвращаем стандартные надежные настройки веб-текста
-                    rtb.WordWrap = true;                               // Включаем перенос по словам
-                    rtb.ScrollBars = RichTextBoxScrollBars.None;       // Убираем лишние полосы прокрутки
-                    rtb.RightMargin = 0;                               // Сбрасываем ограничения полей
+                    // ====================================================================
+                    // СТАРТ ФИКСА: Создаем фоновую панель-карточку (как на скриншоте)
+                    // ====================================================================
+                    // Удаляем старую фоновую панель, если она осталась от прошлого вопроса
+                    Control[] existingCards = this.Controls.Find("pnlTaskCard", true);
+                    if (existingCards.Length > 0) this.Controls.Remove(existingCards[0]);
 
-                    // 2. Добавляем внутренние аккуратные отступы от краев (чтобы текст не прилипал к рамке)
-                    rtb.SelectAll();
-                    rtb.SelectionIndent = 30;                          // Отступ слева в пикселях
-                    rtb.SelectionRightIndent = 30;                     // Отступ справа в пикселях
+                    int usableWhiteWidth = whiteZoneWidth - pnlProgressTable.Width - 100;
 
-                    // 3. Выводим текст задачи
+                    Panel pnlTaskCard = new Panel();
+                    pnlTaskCard.Name = "pnlTaskCard";
+                    pnlTaskCard.Location = new Point(bannerWidth - 10, taskTopY);
+                    pnlTaskCard.Size = new Size(usableWhiteWidth, taskHeight);
+
+                    // Мягкий серый фон и аккуратная тонкая рамка вокруг условия задачи
+                    pnlTaskCard.BackColor = Color.FromArgb(245, 246, 248);
+                    pnlTaskCard.BorderStyle = BorderStyle.FixedSingle;
+
+                    this.Controls.Add(pnlTaskCard);
+                    // ====================================================================
+
+                    // Выдергиваем RichTextBox из старых контейнеров и вкладываем ВНУТРЬ новой панели
+                    if (rtb.Parent != pnlTaskCard)
+                    {
+                        if (rtb.Parent != null) rtb.Parent.Controls.Remove(rtb);
+                        pnlTaskCard.Controls.Add(rtb); // Теперь он живет внутри серой карточки
+                    }
+
+                    rtb.Dock = DockStyle.None;
+                    rtb.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+
+                    // Размещаем RichTextBox внутри панели со свободными внутренними полями по 15 пикселей
+                    rtb.Location = new Point(15, 15);
+                    rtb.Size = new Size(pnlTaskCard.Width - 30, pnlTaskCard.Height - 30);
+
+                    // Сливаем цвет фона RichTextBox с цветом нашей новой панели
+                    rtb.BackColor = Color.FromArgb(245, 246, 248);
+                    rtb.BorderStyle = BorderStyle.None;
+
+                    // Убираем скроллбары, чтобы маленькие задачи не косило
+                    rtb.ScrollBars = RichTextBoxScrollBars.None;
+                    rtb.RightMargin = 0;
+                    rtb.WordWrap = true;
+
                     rtb.Text = questions[currentQuestionIndex].QuestionText;
 
-                    // 4. ВАЖНО: Выравниваем по левому краю! (Центрирование WinForms ломает и обрезает буквы)
                     rtb.SelectAll();
+                    rtb.SelectionFont = new Font("Segoe UI Semibold", 15F, FontStyle.Bold);
+                    rtb.SelectionColor = maiDarkText;
                     rtb.SelectionAlignment = HorizontalAlignment.Left;
+                    rtb.SelectionIndent = 10;
+                    rtb.SelectionRightIndent = 10;
                     rtb.DeselectAll();
+
+                    // Выводим всю карточку вместе с текстом на передний план
+                    pnlTaskCard.BringToFront();
                 }
 
+
+                // =============================================================
+                // 3. НАСТРОЙКА БЛОКА ОТВЕТА (С ИНДЕКСОМ)
+                // =============================================================
                 Control[] tbs = Controls.Find("tbAnswer", true);
-                if (tbs.Length > 0 && tbs[0] is TextBox tb)
+                if (tbs.Length > 0 && tbs[0] is TextBox tb) // Добавили индекс [0]
                 {
+                    if (tb.Parent != this)
+                    {
+                        tb.Parent.Controls.Remove(tb);
+                        this.Controls.Add(tb);
+                    }
+
                     tb.Visible = true;
-                    tb.Text = "";
+                    tb.BorderStyle = BorderStyle.FixedSingle;
+                    tb.Font = new Font("Segoe UI", 16F);
+                    tb.Width = 260;
+                    // --- СТРАХОВКА: СОХРАНЕНИЕ ПРИ УХОДЕ КУРСОРA ИЗ ПОЛЯ ---
+                    tb.Leave -= (s, ev) => { };
+                    tb.Leave += (s, ev) => {
+                        if (s is TextBox tbLeave)
+                        {
+                            savedAnswers[currentQuestionIndex] = tbLeave.Text;
+                        }
+                    };
+
+                    // --- ЗАМЕНА СТРОКИ tb.Text = ""; ---
+                    // Если в нашем независимом массиве есть сохраненный ответ — показываем его!
+                    // Убедитесь, что этот блок написан именно так, и под tb.Width = 260 нет никаких TextChanged!
+                    if (!string.IsNullOrEmpty(savedAnswers[currentQuestionIndex]))
+                    {
+                        tb.Text = savedAnswers[currentQuestionIndex];
+                    }
+                    else
+                    {
+                        tb.Text = "";
+                    }
+
+                    // ------------------------------------
+
+
+                    int usableWhiteWidth = whiteZoneWidth - pnlProgressTable.Width - 60;
+                    tb.Location = new Point(bannerWidth + (usableWhiteWidth - tb.Width) / 2 + 40, textBoxY);
+
+                    Label lblAnsTitle;
+                    Control[] existingLabels = this.Controls.Find("dynamicAnsTitle", true);
+                    if (existingLabels.Length > 0 && existingLabels[0] is Label oldLabel) // Добавили индекс [0]
+                    {
+                        lblAnsTitle = oldLabel;
+                    }
+                    else
+                    {
+                        lblAnsTitle = new Label();
+                        lblAnsTitle.Name = "dynamicAnsTitle";
+                        this.Controls.Add(lblAnsTitle);
+                    }
+
+                    lblAnsTitle.Text = "Введите ваш ответ:";
+                    lblAnsTitle.Font = new Font("Segoe UI Semibold", 13F, FontStyle.Bold);
+                    lblAnsTitle.ForeColor = maiTurquoise;
+                    lblAnsTitle.AutoSize = true;
+                    lblAnsTitle.Location = new Point(bannerWidth + (usableWhiteWidth - lblAnsTitle.Width) / 2 + 40, labelY);
+
+                    lblAnsTitle.BringToFront();
+                    tb.BringToFront();
                     tb.Focus();
                 }
+
+                // Кнопка "Далее" (С индексом)
+                // Кнопка "Далее" (Сброс привязок дизайнера Ивана и свободное перемещение влево)
+                // Кнопка "Далее" (Свободное смещение влево без пропадания)
+                Control[] nextButtons = Controls.Find("btnNext", true);
+                if (nextButtons.Length > 0 && nextButtons[0] is Button btnNext)
+                {
+                    // Насильно переносим кнопку на главную форму, если она была внутри панели Ивана
+                    if (btnNext.Parent != this)
+                    {
+                        btnNext.Parent.Controls.Remove(btnNext);
+                        this.Controls.Add(btnNext);
+                    }
+
+                    // Жестко привязываем к НИЗУ, но отвязываем от ПРАВОГО края!
+                    btnNext.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+                    btnNext.Dock = DockStyle.None;
+
+                    // Задаем точное расположение: отступ 160 пикселей влево от правого края формы
+                    int nextX = this.ClientSize.Width - btnNext.Width - 160;
+                    int nextY = this.ClientSize.Height - btnNext.Height - 45;
+
+                    btnNext.Location = new Point(nextX, nextY);
+
+                    // Выбиваем на самый передний план
+                    btnNext.BringToFront();
+                }
+
+
             }
+
+
         }
+
+
+
 
 
 
@@ -466,7 +695,7 @@ namespace VPR
         // Событие динамического выравнивания математических задач
         private void rtbQuestion_TextChanged(object sender, EventArgs e)
         {
-            
+
         }
 
         private void tbAnswer_TextChanged_1(object sender, EventArgs e) { }
