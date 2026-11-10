@@ -1,17 +1,19 @@
-namespace VPR
+using Vpr.Core.Contracts;
+using Vpr.Core.Mocks;
+
+namespace Vpr.Desktop; // Делаем такое же пространство имен, как у MainForm
+
+internal static class Program
 {
-    internal static class Program
+    [STAThread]
+    static void Main()
     {
-        [STAThread]
-        static void Main()
-        {
-            ApplicationConfiguration.Initialize();
-            
-            // Создаем "мок", потом Юра заменит его на SQLite
-            Vpr.Core.Contracts.ITaskRepository repository = new Vpr.Core.Mocks.MockTaskRepository();
-            
-            // Передаем репозиторий в главную форму
-            Application.Run(new MainForm(repository));
-        }
+        ApplicationConfiguration.Initialize();
+        
+        // Пока используем мок
+        ITaskRepository repository = new MockTaskRepository();
+        
+        // Запускаем MainForm
+        Application.Run(new MainForm(repository));
     }
 }
