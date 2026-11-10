@@ -27,6 +27,7 @@ internal static class Program
         using (var db = new AppDbContext(options))
         {
             db.Database.Migrate();
+            DbInitializer.SeedAsync(db).GetAwaiter().GetResult();
         }
 
         // Передаем реальный репозиторий в UI
