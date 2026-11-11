@@ -61,8 +61,11 @@ namespace Vpr.Data.Services
                     {
                         TaskId = a.TaskId,
                         QuestionText = task?.Text ?? "Текст задания отсутствует",
+                        QuestionImage = task?.ImageName,
                         StudentAnswer = a.Value,
                         CorrectAnswer = task?.Answer ?? "",
+                        Solution = task?.Solution ?? "",
+                        SolutionImage = task?.SolutionImageName,
                         IsCorrect = isCorrect
                     };
                 }).ToList()

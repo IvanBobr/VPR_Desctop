@@ -45,7 +45,10 @@ public sealed class SqliteTaskRepository : ITaskRepository
                 task.Grade,
                 task.Type,
                 task.Text,
-                task.Answer))
+                task.Answer,
+                task.ImageName,
+                task.Solution,
+                task.SolutionImageName))
             .ToListAsync(ct);
     }
 
