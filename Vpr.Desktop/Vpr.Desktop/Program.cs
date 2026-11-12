@@ -33,6 +33,7 @@ internal static class Program
         {
             DbSeeder.SeedAsync(db).GetAwaiter().GetResult();
             DbInitializer.SeedAsync(db).GetAwaiter().GetResult();
+            DbSeeder.EnsureDemoVariantAsync(db).GetAwaiter().GetResult();
         }
 
         // Сервисы создают отдельный DbContext на каждую операцию.

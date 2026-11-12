@@ -1,4 +1,5 @@
 using Vpr.Core.Interfaces;
+using Vpr.Core.Models;
 
 namespace Vpr.Desktop;
 
@@ -12,15 +13,10 @@ public sealed class TestControl : UserControl
     private static readonly TimeSpan TestDuration = TimeSpan.FromMinutes(45);
 
     private readonly MainForm _host;
+    private readonly Guid _userId;
+    private readonly Guid _variantId;
+    private readonly List<TaskDto> _tasks;
     public IAttemptService AttemptService { get; }
-    private readonly string[] _questions =
-    {
-        "Задание 1.\n\nВычислите значение выражения:\n720 / 8 + 14 * 6 - 25.",
-        "Задание 2.\n\nПередача «Умники и умницы» началась в 12 часов 15 минут и продолжалась 45 минут. В каком часу закончилась передача? Запишите ответ в формате ЧЧ:ММ.",
-        "Задание 3.\n\nВ коробке лежат 6 красных, 5 синих и 4 зелёных карандаша. Какое наименьшее количество карандашей нужно достать не глядя, чтобы среди них обязательно оказался хотя бы один зелёный?",
-        "Задание 4.\n\nДля ремонта школы купили 8 банок белой краски по 450 рублей и 5 банок синей краски. За всю покупку заплатили 6100 рублей. Сколько рублей стоит одна банка синей краски?",
-        "Задание 5.\n\nКвадратный лист со стороной 8 см разрезали на два равных прямоугольника. Найдите периметр одного из получившихся прямоугольников в сантиметрах."
-    };
 
     private readonly string[] _answers;
     private readonly List<Button> _navigationButtons = new();
@@ -33,13 +29,30 @@ public sealed class TestControl : UserControl
 
     private int _currentQuestionIndex;
     private int _remainingSeconds = (int)TestDuration.TotalSeconds;
+    private Guid? _attemptId;
     private bool _isFinished;
+    private bool _isFinishing;
+    private bool _isTransitioning;
+    private bool _timeoutPending;
 
-    public TestControl(MainForm host, IAttemptService attemptService)
+    public TestControl(
+        MainForm host,
+        Guid userId,
+        Guid variantId,
+        List<TaskDto> tasks,
+        IAttemptService attemptService)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
+        _userId = userId;
+        _variantId = variantId != Guid.Empty
+            ? variantId
+            : throw new ArgumentException("ID варианта не может быть пустым.", nameof(variantId));
+        _tasks = tasks ?? throw new ArgumentNullException(nameof(tasks));
+        if (_tasks.Count == 0)
+            throw new ArgumentException("Для теста требуется хотя бы одно задание.", nameof(tasks));
+
         AttemptService = attemptService ?? throw new ArgumentNullException(nameof(attemptService));
-        _answers = new string[_questions.Length];
+        _answers = new string[_tasks.Count];
         BackColor = Color.White;
 
         _timerLabel = new Label
@@ -111,13 +124,14 @@ public sealed class TestControl : UserControl
 
         _timer = new System.Windows.Forms.Timer { Interval = 1000 };
         _timer.Tick += Timer_Tick;
-        Load += (_, _) => _timer.Start();
+        Load += async (_, _) => await StartAttemptAsync();
         VisibleChanged += (_, _) =>
         {
             if (!Visible)
                 _timer.Stop();
         };
 
+        SetInputEnabled(false);
         ShowCurrentQuestion();
     }
 
@@ -376,7 +390,7 @@ public sealed class TestControl : UserControl
             Margin = new Padding(0)
         };
 
-        for (var index = 0; index < _questions.Length; index++)
+        for (var index = 0; index < _tasks.Count; index++)
         {
             var button = new Button
             {
@@ -399,53 +413,77 @@ public sealed class TestControl : UserControl
         return panel;
     }
 
-    private void NavigationButton_Click(object? sender, EventArgs e)
+    private async void NavigationButton_Click(object? sender, EventArgs e)
     {
-        if (_isFinished || sender is not Button { Tag: int questionIndex })
+        if (_isFinished || _isFinishing || _isTransitioning ||
+            sender is not Button { Tag: int questionIndex })
             return;
 
-        SaveCurrentAnswer();
-        _currentQuestionIndex = questionIndex;
-        ShowCurrentQuestion();
+        await SaveAndNavigateAsync(questionIndex);
     }
 
-    private void NextButton_Click(object? sender, EventArgs e)
+    private async void NextButton_Click(object? sender, EventArgs e)
     {
-        if (_isFinished)
+        if (_isFinished || _isFinishing || _isTransitioning || _attemptId is null)
             return;
 
-        SaveCurrentAnswer();
-        if (_currentQuestionIndex < _questions.Length - 1)
+        _isTransitioning = true;
+        SetInputEnabled(false);
+        try
         {
-            _currentQuestionIndex++;
-            ShowCurrentQuestion();
-            return;
-        }
+            var answerSaved = await SaveCurrentAnswerAsync();
+            if (_timeoutPending)
+            {
+                await FinishTestAsync(timedOut: true, answerAlreadySaved: answerSaved);
+                return;
+            }
 
-        FinishTest(timedOut: false);
+            if (!answerSaved)
+                return;
+
+            if (_currentQuestionIndex < _tasks.Count - 1)
+            {
+                _currentQuestionIndex++;
+                ShowCurrentQuestion();
+                return;
+            }
+
+            await FinishTestAsync(timedOut: false, answerAlreadySaved: true);
+        }
+        finally
+        {
+            _isTransitioning = false;
+            if (!_isFinished && !IsDisposed)
+                SetInputEnabled(true);
+        }
     }
 
-    private void Timer_Tick(object? sender, EventArgs e)
+    private async void Timer_Tick(object? sender, EventArgs e)
     {
-        if (_isFinished)
+        if (_isFinished || _isFinishing || _timeoutPending)
             return;
 
         _remainingSeconds = Math.Max(0, _remainingSeconds - 1);
         _timerLabel.Text = FormatRemainingTime();
         if (_remainingSeconds == 0)
-            FinishTest(timedOut: true);
+        {
+            _timer.Stop();
+            _timeoutPending = true;
+            if (!_isTransitioning)
+                await FinishTestAsync(timedOut: true);
+        }
     }
 
     private void ShowCurrentQuestion()
     {
-        _questionNumberLabel.Text = $"Задание {_currentQuestionIndex + 1} из {_questions.Length}";
-        _questionTextBox.Text = _questions[_currentQuestionIndex];
+        _questionNumberLabel.Text = $"Задание {_currentQuestionIndex + 1} из {_tasks.Count}";
+        _questionTextBox.Text = _tasks[_currentQuestionIndex].Text;
         _answerTextBox.Text = _answers[_currentQuestionIndex];
-        _nextButton.Text = _currentQuestionIndex == _questions.Length - 1
+        _nextButton.Text = _currentQuestionIndex == _tasks.Count - 1
             ? "Завершить тест"
             : "Далее";
 
-        for (var index = 0; index < _navigationButtons.Count; index++)
+        for (var index = 0; index < _tasks.Count; index++)
         {
             var button = _navigationButtons[index];
             if (index == _currentQuestionIndex)
@@ -466,38 +504,138 @@ public sealed class TestControl : UserControl
         }
     }
 
-    private void SaveCurrentAnswer()
+    private async Task<bool> SaveCurrentAnswerAsync()
     {
         _answers[_currentQuestionIndex] = _answerTextBox.Text;
+
+        if (_attemptId is not Guid attemptId)
+            return false;
+
+        try
+        {
+            await AttemptService.SaveAnswerAsync(
+                attemptId,
+                _tasks[_currentQuestionIndex].Id,
+                _answerTextBox.Text);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine(ex);
+            MessageBox.Show(
+                this,
+                "Не удалось сохранить ответ. Проверьте локальную базу данных и повторите попытку.",
+                "Ошибка сохранения",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return false;
+        }
     }
 
-    private void FinishTest(bool timedOut)
+    private async Task StartAttemptAsync()
     {
-        if (_isFinished)
+        try
+        {
+            _attemptId = await AttemptService.StartAttemptAsync(_userId, _variantId);
+            SetInputEnabled(true);
+            _timer.Start();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine(ex);
+            _isFinished = true;
+            MessageBox.Show(
+                this,
+                "Не удалось начать попытку. Проверьте локальную базу данных.",
+                "Ошибка",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
+    }
+
+    private async Task SaveAndNavigateAsync(int questionIndex)
+    {
+        _isTransitioning = true;
+        SetInputEnabled(false);
+        try
+        {
+            var answerSaved = await SaveCurrentAnswerAsync();
+            if (_timeoutPending)
+            {
+                await FinishTestAsync(timedOut: true, answerAlreadySaved: answerSaved);
+                return;
+            }
+
+            if (!answerSaved)
+                return;
+
+            _currentQuestionIndex = questionIndex;
+            ShowCurrentQuestion();
+        }
+        finally
+        {
+            _isTransitioning = false;
+            if (!_isFinished && !IsDisposed)
+                SetInputEnabled(true);
+        }
+    }
+
+    private async Task FinishTestAsync(bool timedOut, bool answerAlreadySaved = false)
+    {
+        if (_isFinished || _isFinishing || _attemptId is not Guid attemptId)
             return;
 
-        SaveCurrentAnswer();
-        _isFinished = true;
+        _isFinishing = true;
         _timer.Stop();
-        _answerTextBox.Enabled = false;
-        _nextButton.Enabled = false;
+        SetInputEnabled(false);
+        try
+        {
+            if (!answerAlreadySaved && !await SaveCurrentAnswerAsync())
+                return;
+
+            var score = await AttemptService.FinishAttemptAsync(attemptId);
+            _isFinished = true;
+
+            var message = timedOut
+                ? $"Время вышло!\nРезультат: {score} из {_tasks.Count}."
+                : $"Тест завершен.\nРезультат: {score} из {_tasks.Count}.";
+
+            MessageBox.Show(
+                this,
+                message,
+                timedOut ? "Время вышло" : "Тест завершен",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+
+            _host.ShowScreen(new CatalogControl(
+                _host,
+                _host.Repository,
+                _host.AttemptService));
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine(ex);
+            MessageBox.Show(
+                this,
+                "Не удалось завершить попытку. Сохранённые ответы остались в базе; повторите завершение.",
+                "Ошибка завершения",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _isFinishing = false;
+            if (!_isFinished && !IsDisposed)
+                SetInputEnabled(true);
+        }
+    }
+
+    private void SetInputEnabled(bool enabled)
+    {
+        _answerTextBox.Enabled = enabled;
+        _nextButton.Enabled = enabled;
         foreach (var button in _navigationButtons)
-            button.Enabled = false;
-
-        var answeredCount = _answers.Count(answer => !string.IsNullOrWhiteSpace(answer));
-        var message = timedOut
-            ? $"Время вышло!\nОтветы заполнены: {answeredCount} из {_questions.Length}."
-            : $"Тест завершен.\nОтветы заполнены: {answeredCount} из {_questions.Length}.";
-
-        MessageBox.Show(
-            this,
-            message,
-            timedOut ? "Время вышло" : "Тест завершен",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Information);
-
-        if (!timedOut)
-            _host.ShowScreen(new CatalogControl(_host.Repository));
+            button.Enabled = enabled;
     }
 
     private string FormatRemainingTime()

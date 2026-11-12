@@ -10,12 +10,48 @@ namespace Vpr.Data
 {
     public static class DbSeeder
     {
+        private const string DemoVariantName = "Демо-вариант ВПР Математика";
+
         public static async Task SeedAsync(AppDbContext context, string jsonFilePath = "tasks.json")
         {
             await context.Database.MigrateAsync();
 
             await SeedUsersAsync(context);
             await SeedTasksFromJsonAsync(context, jsonFilePath);
+            await EnsureDemoVariantAsync(context);
+        }
+
+        public static async Task<Guid?> EnsureDemoVariantAsync(AppDbContext context)
+        {
+            var existingVariant = await context.Variants
+                .FirstOrDefaultAsync(variant => variant.Name == DemoVariantName);
+            if (existingVariant is not null)
+                return existingVariant.Id;
+
+            var subject = await context.Subjects
+                .OrderBy(subject => subject.Name == "Математика" ? 0 : 1)
+                .ThenBy(subject => subject.Name)
+                .FirstOrDefaultAsync();
+            if (subject is null)
+                return null;
+
+            var tasks = await context.Tasks
+                .Where(task => task.SubjectId == subject.Id)
+                .ToListAsync();
+
+            var variant = new Variant
+            {
+                Id = Guid.NewGuid(),
+                Name = DemoVariantName,
+                SubjectId = subject.Id,
+                CreateBy = "system",
+                TimeLimit = 45,
+                Tasks = tasks
+            };
+
+            await context.Variants.AddAsync(variant);
+            await context.SaveChangesAsync();
+            return variant.Id;
         }
 
         private static async Task SeedUsersAsync(AppDbContext context)

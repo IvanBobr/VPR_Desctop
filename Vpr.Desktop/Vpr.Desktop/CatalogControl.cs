@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Vpr.Core.Contracts;
+using Vpr.Core.Interfaces;
 using Vpr.Core.Models;
 
 namespace Vpr.Desktop;
@@ -12,19 +13,28 @@ public sealed class CatalogControl : UserControl
     private static readonly Color CardBackground = Color.FromArgb(235, 245, 247);
 
     private readonly ITaskRepository _repository;
+    private readonly IAttemptService _attemptService;
+    private readonly MainForm _host;
     private readonly ComboBox _subjectFilter;
     private readonly ComboBox _gradeFilter;
+    private readonly Button _startTestButton;
     private readonly FlowLayoutPanel _cardsPanel;
     private readonly Label _statusLabel;
 
     private IReadOnlyList<TaskDto> _tasks = Array.Empty<TaskDto>();
+    private IReadOnlyList<TaskDto> _displayedTasks = Array.Empty<TaskDto>();
     private IReadOnlyDictionary<Guid, string> _subjectNames = new Dictionary<Guid, string>();
     private bool _initializingFilters;
     private int _filterRequestId;
 
-    public CatalogControl(ITaskRepository repository)
+    public CatalogControl(
+        MainForm host,
+        ITaskRepository repository,
+        IAttemptService attemptService)
     {
+        _host = host ?? throw new ArgumentNullException(nameof(host));
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+        _attemptService = attemptService ?? throw new ArgumentNullException(nameof(attemptService));
         BackColor = PageBackground;
         Padding = new Padding(28, 22, 28, 16);
 
@@ -41,6 +51,19 @@ public sealed class CatalogControl : UserControl
         _gradeFilter = CreateFilterComboBox(150);
         _subjectFilter.SelectedIndexChanged += Filter_SelectedIndexChanged;
         _gradeFilter.SelectedIndexChanged += Filter_SelectedIndexChanged;
+        _startTestButton = new Button
+        {
+            Text = "Начать тест",
+            AutoSize = true,
+            Enabled = false,
+            Font = new Font("Segoe UI Semibold", 10, FontStyle.Bold),
+            BackColor = Turquoise,
+            ForeColor = Color.White,
+            FlatStyle = FlatStyle.Flat,
+            Margin = new Padding(12, 0, 0, 0)
+        };
+        _startTestButton.FlatAppearance.BorderSize = 0;
+        _startTestButton.Click += StartTestButton_Click;
 
         var filters = new FlowLayoutPanel
         {
@@ -54,6 +77,7 @@ public sealed class CatalogControl : UserControl
         filters.Controls.Add(_subjectFilter);
         filters.Controls.Add(CreateFilterLabel("Класс"));
         filters.Controls.Add(_gradeFilter);
+        filters.Controls.Add(_startTestButton);
 
         _cardsPanel = new FlowLayoutPanel
         {
@@ -210,6 +234,8 @@ public sealed class CatalogControl : UserControl
         _cardsPanel.Controls.Clear();
 
         var taskList = tasks.ToList();
+        _displayedTasks = taskList;
+        _startTestButton.Enabled = taskList.Count > 0 && _host.AuthenticatedUserId.HasValue;
         if (taskList.Count == 0)
         {
             SetStatus(_tasks.Count == 0
@@ -224,6 +250,51 @@ public sealed class CatalogControl : UserControl
             _cardsPanel.Controls.Add(CreateTaskCard(task));
 
         _cardsPanel.ResumeLayout();
+    }
+
+    private async void StartTestButton_Click(object? sender, EventArgs e)
+    {
+        if (_host.AuthenticatedUserId is not Guid userId || _displayedTasks.Count == 0)
+            return;
+
+        _startTestButton.Enabled = false;
+        try
+        {
+            var variantId = await _repository.GetOrCreateDemoVariantAsync();
+            var studentTasks = _displayedTasks
+                .Select(task => task with
+                {
+                    Answer = null,
+                    Solution = null,
+                    SolutionImageName = null
+                })
+                .ToList();
+
+            _host.ShowScreen(new TestControl(
+                _host,
+                userId,
+                variantId,
+                studentTasks,
+                _attemptService));
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            MessageBox.Show(
+                this,
+                "Не удалось подготовить вариант теста. Проверьте локальную базу данных.",
+                "Ошибка",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
+        finally
+        {
+            if (!IsDisposed)
+            {
+                _startTestButton.Enabled =
+                    _displayedTasks.Count > 0 && _host.AuthenticatedUserId.HasValue;
+            }
+        }
     }
 
     private Control CreateTaskCard(TaskDto task)
