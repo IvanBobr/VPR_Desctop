@@ -480,3 +480,14 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+.localpilot/
+*.pdf
+*.docx
+*.db
+*.db-shm
+*.db-wal
+
+ConsoleApp_KR/
+ConsoleApp_KR.zip
+.localpilot/
