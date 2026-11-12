@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Vpr.Core/Vpr.Core.csproj" />
+  <Project Path="Vpr.Data/Vpr.Data.csproj" />
+  <Project Path="Vpr.Desktop/Vpr.Desktop.csproj" />
+</Solution>

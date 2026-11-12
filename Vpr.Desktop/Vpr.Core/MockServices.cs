@@ -1,0 +1,23 @@
+﻿using Vpr.Core.Contracts;
+using Vpr.Core.Models;
+
+namespace Vpr.Core.Mocks;
+
+public class MockTaskRepository : ITaskRepository
+{
+    public Task<IReadOnlyList<TaskDto>> GetTasksAsync(TaskFilter filter, CancellationToken ct = default)
+    {
+        var tasks = new List<TaskDto>
+        {
+            new TaskDto(Guid.NewGuid(), Guid.Empty, Guid.Empty, 5, "short", "2 + 2 * 2 = ?", "6"),
+            new TaskDto(Guid.NewGuid(), Guid.Empty, Guid.Empty, 5, "short", "x + 5 = 12. Чему равен x?", "7")
+        };
+        return Task.FromResult<IReadOnlyList<TaskDto>>(tasks);
+    }
+
+    public Task<IReadOnlyList<SubjectDto>> GetSubjectsAsync(CancellationToken ct = default)
+    {
+        var subjects = new List<SubjectDto> { new SubjectDto(Guid.NewGuid(), "Математика") };
+        return Task.FromResult<IReadOnlyList<SubjectDto>>(subjects);
+    }
+}
