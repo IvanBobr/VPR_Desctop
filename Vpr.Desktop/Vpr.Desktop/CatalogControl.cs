@@ -1,45 +1,324 @@
-﻿using Vpr.Core.Contracts;
+using System.Diagnostics;
+using Vpr.Core.Contracts;
+using Vpr.Core.Models;
 
 namespace Vpr.Desktop;
 
-public class CatalogControl : UserControl
+public sealed class CatalogControl : UserControl
 {
-    private ListBox _list;
-    private ITaskRepository _repo;
+    private static readonly Color Turquoise = Color.FromArgb(0, 140, 163);
+    private static readonly Color DarkText = Color.FromArgb(45, 52, 54);
+    private static readonly Color PageBackground = Color.FromArgb(244, 246, 249);
+    private static readonly Color CardBackground = Color.FromArgb(235, 245, 247);
 
-    public CatalogControl(ITaskRepository repo)
+    private readonly ITaskRepository _repository;
+    private readonly ComboBox _subjectFilter;
+    private readonly ComboBox _gradeFilter;
+    private readonly FlowLayoutPanel _cardsPanel;
+    private readonly Label _statusLabel;
+
+    private IReadOnlyList<TaskDto> _tasks = Array.Empty<TaskDto>();
+    private IReadOnlyDictionary<Guid, string> _subjectNames = new Dictionary<Guid, string>();
+    private bool _initializingFilters;
+    private int _filterRequestId;
+
+    public CatalogControl(ITaskRepository repository)
     {
-        _repo = repo;
-        
-        _list = new ListBox { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 12) };
-        var title = new Label { Text = "Каталог заданий", Dock = DockStyle.Top, Height = 50, Font = new Font("Segoe UI", 20, FontStyle.Bold) };
+        _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+        BackColor = PageBackground;
+        Padding = new Padding(28, 22, 28, 16);
 
-        Controls.Add(_list);
-        Controls.Add(title);
+        var title = new Label
+        {
+            Text = "Каталог заданий",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 21, FontStyle.Bold),
+            ForeColor = DarkText,
+            TextAlign = ContentAlignment.MiddleLeft
+        };
 
-        // Запускаем загрузку не в конструкторе, а при появлении формы на экране!
-        this.Load += async (s, e) => await LoadTasksAsync();
+        _subjectFilter = CreateFilterComboBox(240);
+        _gradeFilter = CreateFilterComboBox(150);
+        _subjectFilter.SelectedIndexChanged += Filter_SelectedIndexChanged;
+        _gradeFilter.SelectedIndexChanged += Filter_SelectedIndexChanged;
+
+        var filters = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = false,
+            WrapContents = false,
+            BackColor = PageBackground,
+            Padding = new Padding(0, 6, 0, 8)
+        };
+        filters.Controls.Add(CreateFilterLabel("Предмет"));
+        filters.Controls.Add(_subjectFilter);
+        filters.Controls.Add(CreateFilterLabel("Класс"));
+        filters.Controls.Add(_gradeFilter);
+
+        _cardsPanel = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            WrapContents = true,
+            FlowDirection = FlowDirection.LeftToRight,
+            BackColor = PageBackground,
+            Padding = new Padding(2, 10, 2, 10)
+        };
+
+        _statusLabel = new Label
+        {
+            Text = "Загрузка каталога...",
+            AutoSize = true,
+            Font = new Font("Segoe UI", 11),
+            ForeColor = Color.Gray,
+            Margin = new Padding(8, 12, 8, 8)
+        };
+
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = PageBackground,
+            ColumnCount = 1,
+            RowCount = 3
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.Controls.Add(title, 0, 0);
+        layout.Controls.Add(filters, 0, 1);
+        layout.Controls.Add(_cardsPanel, 0, 2);
+        Controls.Add(layout);
+
+        Load += async (_, _) => await LoadCatalogAsync();
     }
 
-    private async Task LoadTasksAsync()
+    private static ComboBox CreateFilterComboBox(int width)
     {
-        _list.Items.Clear();
-        _list.Items.Add("Загрузка...");
-        
+        return new ComboBox
+        {
+            Width = width,
+            Height = 34,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = new Font("Segoe UI", 10.5F),
+            BackColor = Color.White,
+            ForeColor = DarkText,
+            Margin = new Padding(8, 2, 20, 2),
+            AccessibleRole = AccessibleRole.ComboBox
+        };
+    }
+
+    private static Label CreateFilterLabel(string text)
+    {
+        return new Label
+        {
+            Text = text,
+            AutoSize = true,
+            Font = new Font("Segoe UI Semibold", 10.5F, FontStyle.Bold),
+            ForeColor = Turquoise,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new Padding(0, 8, 0, 0)
+        };
+    }
+
+    private async Task LoadCatalogAsync()
+    {
+        SetStatus("Загрузка каталога...");
+
         try
         {
-            // Правильный асинхронный вызов без .Result
-            var tasks = await _repo.GetTasksAsync(new Vpr.Core.Models.TaskFilter());
-            _list.Items.Clear();
-            foreach (var task in tasks)
-            {
-                _list.Items.Add($"[{task.Grade} класс] {task.Text}");
-            }
+            var subjectsTask = _repository.GetSubjectsAsync();
+            var tasksTask = _repository.GetTasksAsync(new TaskFilter());
+            await Task.WhenAll(subjectsTask, tasksTask);
+
+            if (IsDisposed)
+                return;
+
+            var subjects = await subjectsTask;
+            _tasks = await tasksTask;
+            _subjectNames = subjects.ToDictionary(subject => subject.Id, subject => subject.Name);
+
+            PopulateFilters(subjects);
+            RenderCards(_tasks);
         }
         catch (Exception ex)
         {
-            _list.Items.Clear();
-            _list.Items.Add("Ошибка загрузки: " + ex.Message);
+            Debug.WriteLine(ex);
+            SetStatus("Не удалось загрузить каталог. Проверьте локальную базу данных.");
         }
+    }
+
+    private void PopulateFilters(IReadOnlyList<SubjectDto> subjects)
+    {
+        _initializingFilters = true;
+        try
+        {
+            _subjectFilter.Items.Clear();
+            _subjectFilter.Items.Add(new SubjectFilterOption(null, "Все предметы"));
+            foreach (var subject in subjects)
+                _subjectFilter.Items.Add(new SubjectFilterOption(subject.Id, subject.Name));
+            _subjectFilter.SelectedIndex = 0;
+
+            _gradeFilter.Items.Clear();
+            _gradeFilter.Items.Add(new GradeFilterOption(null, "Все классы"));
+            foreach (var grade in _tasks.Select(task => task.Grade).Distinct().OrderBy(grade => grade))
+                _gradeFilter.Items.Add(new GradeFilterOption(grade, $"{grade} класс"));
+            _gradeFilter.SelectedIndex = 0;
+        }
+        finally
+        {
+            _initializingFilters = false;
+        }
+    }
+
+    private async void Filter_SelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (_initializingFilters)
+            return;
+
+        var subjectId = (_subjectFilter.SelectedItem as SubjectFilterOption)?.Id;
+        var grade = (_gradeFilter.SelectedItem as GradeFilterOption)?.Grade;
+        await LoadFilteredTasksAsync(subjectId, grade);
+    }
+
+    private async Task LoadFilteredTasksAsync(Guid? subjectId, int? grade)
+    {
+        var requestId = ++_filterRequestId;
+        SetStatus("Загрузка заданий...");
+
+        try
+        {
+            var filter = new TaskFilter(SubjectId: subjectId, Grade: grade);
+            var tasks = await _repository.GetTasksAsync(filter);
+
+            if (IsDisposed || requestId != _filterRequestId)
+                return;
+
+            RenderCards(tasks);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            if (!IsDisposed && requestId == _filterRequestId)
+                SetStatus("Не удалось применить фильтр. Проверьте локальную базу данных.");
+        }
+    }
+
+    private void RenderCards(IEnumerable<TaskDto> tasks)
+    {
+        _cardsPanel.SuspendLayout();
+        _cardsPanel.Controls.Clear();
+
+        var taskList = tasks.ToList();
+        if (taskList.Count == 0)
+        {
+            SetStatus(_tasks.Count == 0
+                ? "В базе пока нет заданий."
+                : "По выбранным фильтрам заданий не найдено.");
+            _cardsPanel.ResumeLayout();
+            return;
+        }
+
+        _statusLabel.Text = string.Empty;
+        foreach (var task in taskList)
+            _cardsPanel.Controls.Add(CreateTaskCard(task));
+
+        _cardsPanel.ResumeLayout();
+    }
+
+    private Control CreateTaskCard(TaskDto task)
+    {
+        var card = new Panel
+        {
+            Size = new Size(320, 205),
+            BackColor = CardBackground,
+            BorderStyle = BorderStyle.FixedSingle,
+            Margin = new Padding(0, 0, 24, 24),
+            Padding = new Padding(14)
+        };
+
+        var subjectName = _subjectNames.TryGetValue(task.SubjectId, out var name)
+            ? name
+            : "Предмет";
+
+        var subjectLabel = new Label
+        {
+            Text = subjectName,
+            Location = new Point(14, 12),
+            Size = new Size(278, 24),
+            Font = new Font("Segoe UI Semibold", 10, FontStyle.Bold),
+            ForeColor = Turquoise,
+            AutoEllipsis = true
+        };
+
+        var questionLabel = new Label
+        {
+            Text = task.Text,
+            Location = new Point(14, 42),
+            Size = new Size(278, 74),
+            Font = new Font("Segoe UI", 12, FontStyle.Bold),
+            ForeColor = DarkText,
+            AutoEllipsis = true
+        };
+
+        var detailsLabel = new Label
+        {
+            Text = $"{task.Grade} класс  •  {task.Type}",
+            Location = new Point(14, 118),
+            Size = new Size(278, 22),
+            Font = new Font("Segoe UI", 9.5F),
+            ForeColor = Color.FromArgb(112, 128, 144),
+            AutoEllipsis = true
+        };
+
+        var detailsButton = new Button
+        {
+            Text = "Подробнее",
+            Location = new Point(14, 150),
+            Size = new Size(278, 38),
+            Font = new Font("Segoe UI Semibold", 10.5F, FontStyle.Bold),
+            BackColor = Turquoise,
+            ForeColor = Color.White,
+            FlatStyle = FlatStyle.Flat,
+            AccessibleName = $"Подробнее: {task.Text}"
+        };
+        detailsButton.FlatAppearance.BorderSize = 0;
+        detailsButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(0, 168, 196);
+        detailsButton.Click += (_, _) => ShowTaskDetails(task, subjectName);
+
+        card.Controls.Add(subjectLabel);
+        card.Controls.Add(questionLabel);
+        card.Controls.Add(detailsLabel);
+        card.Controls.Add(detailsButton);
+        return card;
+    }
+
+    private void ShowTaskDetails(TaskDto task, string subjectName)
+    {
+        MessageBox.Show(
+            this,
+            $"{subjectName}, {task.Grade} класс\n\n{task.Text}",
+            "Задание",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
+    }
+
+    private void SetStatus(string message)
+    {
+        _statusLabel.Text = message;
+        _cardsPanel.SuspendLayout();
+        _cardsPanel.Controls.Clear();
+        _cardsPanel.Controls.Add(_statusLabel);
+        _cardsPanel.ResumeLayout();
+    }
+
+    private sealed record SubjectFilterOption(Guid? Id, string Name)
+    {
+        public override string ToString() => Name;
+    }
+
+    private sealed record GradeFilterOption(int? Grade, string Name)
+    {
+        public override string ToString() => Name;
     }
 }

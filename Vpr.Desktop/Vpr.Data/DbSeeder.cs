@@ -26,7 +26,7 @@ namespace Vpr.Data
             {
                 Id = Guid.NewGuid(),
                 Login = "student",
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword("12345"),
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
                 Role = "Student",
                 DisplayName = "Иванов Иван (Ученик)"
             };

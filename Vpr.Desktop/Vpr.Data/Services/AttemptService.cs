@@ -9,15 +9,16 @@ namespace Vpr.Data.Services
 {
     public class AttemptService : IAttemptService
     {
-        private readonly AppDbContext _context;
+        private readonly IDbContextFactory<AppDbContext> _contextFactory;
 
-        public AttemptService(AppDbContext context)
+        public AttemptService(IDbContextFactory<AppDbContext> contextFactory)
         {
-            _context = context;
+            _contextFactory = contextFactory ?? throw new ArgumentNullException(nameof(contextFactory));
         }
 
         public async Task<Guid> StartAttemptAsync(Guid userId, Guid variantId)
         {
+            await using var context = await _contextFactory.CreateDbContextAsync();
             var attempt = new Attempt
             {
                 Id = Guid.NewGuid(),
@@ -28,15 +29,16 @@ namespace Vpr.Data.Services
                 Score = null
             };
 
-            await _context.Attempts.AddAsync(attempt);
-            await _context.SaveChangesAsync();
+            await context.Attempts.AddAsync(attempt);
+            await context.SaveChangesAsync();
 
             return attempt.Id;
         }
 
         public async Task SaveAnswerAsync(Guid attemptId, Guid taskId, string value, string answerText = "")
         {
-            var existingAnswer = await _context.Answers
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var existingAnswer = await context.Answers
                 .FirstOrDefaultAsync(a => a.AttemptId == attemptId && a.TaskId == taskId);
 
             if (existingAnswer != null)
@@ -54,27 +56,28 @@ namespace Vpr.Data.Services
                     Value = value,
                     AnswerText = answerText
                 };
-                await _context.Answers.AddAsync(answer);
+                await context.Answers.AddAsync(answer);
             }
 
-            await _context.SaveChangesAsync();
+            await context.SaveChangesAsync();
         }
 
         public async Task<int> FinishAttemptAsync(Guid attemptId)
         {
-            var attempt = await _context.Attempts.FirstOrDefaultAsync(a => a.Id == attemptId);
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var attempt = await context.Attempts.FirstOrDefaultAsync(a => a.Id == attemptId);
             if (attempt == null)
             {
                 throw new InvalidOperationException("Попытка тестирования не найдена.");
             }
 
-            var studentAnswers = await _context.Answers
+            var studentAnswers = await context.Answers
                 .Where(a => a.AttemptId == attemptId)
                 .ToListAsync();
 
             var taskIds = studentAnswers.Select(a => a.TaskId).ToList();
 
-            var tasks = await _context.Tasks
+            var tasks = await context.Tasks
                 .Where(t => taskIds.Contains(t.Id))
                 .ToDictionaryAsync(t => t.Id, t => t.Answer);
 
@@ -94,7 +97,7 @@ namespace Vpr.Data.Services
             attempt.FinishedAt = DateTimeOffset.UtcNow;
             attempt.Score = score;
 
-            await _context.SaveChangesAsync();
+            await context.SaveChangesAsync();
             return score;
         }
     }

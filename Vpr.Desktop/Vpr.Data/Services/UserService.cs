@@ -8,16 +8,17 @@ namespace Vpr.Data.Services
 {
     public class UserService : IUserService
     {
-        private readonly AppDbContext _context;
+        private readonly IDbContextFactory<AppDbContext> _contextFactory;
 
-        public UserService(AppDbContext context)
+        public UserService(IDbContextFactory<AppDbContext> contextFactory)
         {
-            _context = context;
+            _contextFactory = contextFactory ?? throw new ArgumentNullException(nameof(contextFactory));
         }
 
         public async Task<Guid?> AuthenticateAsync(string login, string password)
         {
-            var user = await _context.Users.FirstOrDefaultAsync(u => u.Login == login);
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var user = await context.Users.FirstOrDefaultAsync(u => u.Login == login);
             if (user == null) return null;
 
             bool isValid = BCrypt.Net.BCrypt.Verify(password, user.PasswordHash);
@@ -26,7 +27,8 @@ namespace Vpr.Data.Services
 
         public async Task<Guid> RegisterUserAsync(string login, string password, string role, string displayName)
         {
-            var existingUser = await _context.Users.AnyAsync(u => u.Login == login);
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var existingUser = await context.Users.AnyAsync(u => u.Login == login);
             if (existingUser)
             {
                 throw new InvalidOperationException("Пользователь с таким логином уже существует.");
@@ -43,14 +45,15 @@ namespace Vpr.Data.Services
                 DisplayName = displayName
             };
 
-            await _context.Users.AddAsync(user);
-            await _context.SaveChangesAsync();
+            await context.Users.AddAsync(user);
+            await context.SaveChangesAsync();
             return user.Id;
         }
 
         public async Task<string?> GetUserRoleAsync(Guid userId)
         {
-            var user = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+            await using var context = await _contextFactory.CreateDbContextAsync();
+            var user = await context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
             return user?.Role;
         }
     }

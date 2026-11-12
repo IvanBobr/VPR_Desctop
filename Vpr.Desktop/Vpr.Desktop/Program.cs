@@ -1,7 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Vpr.Core.Contracts;
+using Vpr.Core.Interfaces;
 using Vpr.Data;
 using Vpr.Data.Repositories;
+using Vpr.Data.Services;
 
 namespace Vpr.Desktop;
 
@@ -23,15 +26,20 @@ internal static class Program
             .UseSqlite(connectionString)
             .Options;
 
-        // Автоматически применяем миграции при запуске
-        using (var db = new AppDbContext(options))
+        IDbContextFactory<AppDbContext> contextFactory = new PooledDbContextFactory<AppDbContext>(options);
+
+        // Применяем миграции и заполняем демонстрационные данные.
+        using (var db = contextFactory.CreateDbContext())
         {
-            db.Database.Migrate();
+            DbSeeder.SeedAsync(db).GetAwaiter().GetResult();
             DbInitializer.SeedAsync(db).GetAwaiter().GetResult();
         }
 
-        // Передаем реальный репозиторий в UI
+        // Сервисы создают отдельный DbContext на каждую операцию.
         ITaskRepository repository = new SqliteTaskRepository(options);
-        Application.Run(new MainForm(repository));
+        IUserService userService = new UserService(contextFactory);
+        IAttemptService attemptService = new AttemptService(contextFactory);
+
+        Application.Run(new MainForm(repository, userService, attemptService));
     }
 }
