@@ -90,11 +90,13 @@ public sealed class TestControl : UserControl
 
         _questionTextBox = new RichTextBox
         {
+            Dock = DockStyle.Fill,
             ReadOnly = true,
             BorderStyle = BorderStyle.None,
             BackColor = CardBackground,
             ForeColor = DarkText,
             Font = new Font("Segoe UI Semibold", 14, FontStyle.Bold),
+            Margin = new Padding(0),
             ScrollBars = RichTextBoxScrollBars.Vertical,
             DetectUrls = false,
             AccessibleName = "Текст задания"
@@ -126,12 +128,13 @@ public sealed class TestControl : UserControl
             Dock = DockStyle.Fill,
             Font = new Font("Segoe UI", 9.5F),
             ForeColor = Turquoise,
-            TextAlign = ContentAlignment.MiddleRight
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true
         };
 
-        _nextButton = CreateActionButton("Далее", 180);
-        _saveAnswerButton = CreateActionButton("Сохранить ответ", 160);
-        _showSolutionButton = CreateActionButton("Показать решение", 170);
+        _nextButton = CreateActionButton("Далее", 120);
+        _saveAnswerButton = CreateActionButton("Сохранить ответ", 125);
+        _showSolutionButton = CreateActionButton("Показать решение", 132);
         _showSolutionButton.Visible = Mode == TestMode.Training;
         _nextButton.Click += NextButton_Click;
         _saveAnswerButton.Click += SaveAnswerButton_Click;
@@ -314,7 +317,7 @@ public sealed class TestControl : UserControl
             Padding = new Padding(0, 12, 0, 0)
         };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 100));
 
         var questionAndAnswer = CreateQuestionAndAnswerArea();
         var navigation = CreateNavigationPanel();
@@ -353,29 +356,20 @@ public sealed class TestControl : UserControl
         questionCard.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         questionCard.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         questionCard.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
-        var questionTextHost = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = CardBackground
-        };
-        questionTextHost.Controls.Add(_questionTextBox);
-        questionTextHost.Resize += (_, _) => CenterQuestionText(questionTextHost);
-        _questionTextBox.TextChanged += (_, _) => CenterQuestionText(questionTextHost);
         questionCard.Controls.Add(_questionNumberLabel, 0, 0);
-        questionCard.Controls.Add(questionTextHost, 0, 1);
+        questionCard.Controls.Add(_questionTextBox, 0, 1);
         questionCard.Controls.Add(_solutionPanel, 0, 2);
 
         var answerPanel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 2,
             Padding = new Padding(0, 0, 0, 8)
         };
         answerPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        answerPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        answerPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
         answerPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        answerPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
         answerPanel.Controls.Add(new Label
         {
             Text = "Ваш ответ",
@@ -385,9 +379,20 @@ public sealed class TestControl : UserControl
             TextAlign = ContentAlignment.MiddleLeft
         }, 0, 0);
         answerPanel.Controls.Add(_answerTextBox, 0, 1);
-        answerPanel.Controls.Add(_saveStatusLabel, 0, 2);
 
-        var buttonPanel = new FlowLayoutPanel
+        var buttonPanel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = new Padding(0)
+        };
+        buttonPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        buttonPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 405));
+        buttonPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        buttonPanel.Controls.Add(_saveStatusLabel, 0, 0);
+
+        var actionButtons = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.RightToLeft,
@@ -395,31 +400,15 @@ public sealed class TestControl : UserControl
             AutoScroll = true,
             Margin = new Padding(0)
         };
-        buttonPanel.Controls.Add(_nextButton);
-        buttonPanel.Controls.Add(_saveAnswerButton);
-        buttonPanel.Controls.Add(_showSolutionButton);
+        actionButtons.Controls.Add(_nextButton);
+        actionButtons.Controls.Add(_saveAnswerButton);
+        actionButtons.Controls.Add(_showSolutionButton);
+        buttonPanel.Controls.Add(actionButtons, 1, 0);
 
         layout.Controls.Add(questionCard, 0, 0);
         layout.Controls.Add(answerPanel, 0, 1);
         layout.Controls.Add(buttonPanel, 0, 2);
         return layout;
-    }
-
-    private void CenterQuestionText(Panel host)
-    {
-        if (host.ClientSize.Width <= 0 || host.ClientSize.Height <= 0)
-            return;
-
-        var measuredSize = TextRenderer.MeasureText(
-            _questionTextBox.Text,
-            _questionTextBox.Font,
-            host.ClientSize,
-            TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
-        var height = Math.Min(
-            host.ClientSize.Height,
-            Math.Max(_questionTextBox.Font.Height + 4, measuredSize.Height + 4));
-        _questionTextBox.Size = new Size(host.ClientSize.Width, height);
-        _questionTextBox.Location = new Point(0, (host.ClientSize.Height - height) / 2);
     }
 
     private Panel CreateSolutionPanel()
