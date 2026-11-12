@@ -6,7 +6,6 @@ namespace Vpr.Data.Repositories;
 
 public sealed class SqliteTaskRepository : ITaskRepository
 {
-    private const string DemoVariantName = "Демо-вариант ВПР Математика";
     private readonly DbContextOptions<AppDbContext> _options;
 
     public SqliteTaskRepository(DbContextOptions<AppDbContext> options)
@@ -65,32 +64,34 @@ public sealed class SqliteTaskRepository : ITaskRepository
             .ToListAsync(ct);
     }
 
-    public async Task<Guid> GetOrCreateDemoVariantAsync(CancellationToken ct = default)
+    public async Task<Guid> GetOrCreateDemoVariantAsync(Guid subjectId, CancellationToken ct = default)
     {
         await using var db = new AppDbContext(_options);
 
+        var subject = await db.Subjects
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == subjectId, ct);
+        if (subject is null)
+            throw new InvalidOperationException($"Предмет с идентификатором {subjectId} не найден.");
+
+        var demoVariantName = $"Демо-вариант ВПР {subject.Name}";
         var existingVariant = await db.Variants
             .AsNoTracking()
-            .FirstOrDefaultAsync(variant => variant.Name == DemoVariantName, ct);
+            .FirstOrDefaultAsync(
+                variant => variant.SubjectId == subjectId && variant.Name == demoVariantName,
+                ct);
         if (existingVariant is not null)
             return existingVariant.Id;
 
-        var subject = await db.Subjects
-            .OrderBy(subject => subject.Name == "Математика" ? 0 : 1)
-            .ThenBy(subject => subject.Name)
-            .FirstOrDefaultAsync(ct);
-        if (subject is null)
-            throw new InvalidOperationException("Нельзя создать демо-вариант: в базе нет предметов.");
-
         var tasks = await db.Tasks
-            .Where(task => task.SubjectId == subject.Id)
+            .Where(task => task.SubjectId == subjectId)
             .ToListAsync(ct);
 
         var variant = new Entities.Variant
         {
             Id = Guid.NewGuid(),
-            Name = DemoVariantName,
-            SubjectId = subject.Id,
+            Name = demoVariantName,
+            SubjectId = subjectId,
             CreateBy = "system",
             TimeLimit = 45,
             Tasks = tasks

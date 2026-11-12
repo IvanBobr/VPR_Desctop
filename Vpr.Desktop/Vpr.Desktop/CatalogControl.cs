@@ -254,14 +254,17 @@ public sealed class CatalogControl : UserControl
 
     private async void StartTestButton_Click(object? sender, EventArgs e)
     {
-        if (_host.AuthenticatedUserId is not Guid userId || _displayedTasks.Count == 0)
+        var selectedTasks = _displayedTasks;
+        if (_host.AuthenticatedUserId is not Guid userId || selectedTasks.Count == 0)
             return;
 
         _startTestButton.Enabled = false;
         try
         {
-            var variantId = await _repository.GetOrCreateDemoVariantAsync();
-            var studentTasks = _displayedTasks
+            var subjectId = selectedTasks[0].SubjectId;
+            var variantId = await _repository.GetOrCreateDemoVariantAsync(subjectId);
+            var studentTasks = selectedTasks
+                .Where(task => task.SubjectId == subjectId)
                 .Select(task => task with
                 {
                     Answer = null,

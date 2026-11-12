@@ -5,7 +5,7 @@ namespace Vpr.Core.Mocks;
 
 public class MockTaskRepository : ITaskRepository
 {
-    private readonly Guid _demoVariantId = Guid.NewGuid();
+    private readonly Dictionary<Guid, Guid> _demoVariantIds = new();
 
     public Task<IReadOnlyList<TaskDto>> GetTasksAsync(TaskFilter filter, CancellationToken ct = default)
     {
@@ -23,8 +23,14 @@ public class MockTaskRepository : ITaskRepository
         return Task.FromResult<IReadOnlyList<SubjectDto>>(subjects);
     }
 
-    public Task<Guid> GetOrCreateDemoVariantAsync(CancellationToken ct = default)
+    public Task<Guid> GetOrCreateDemoVariantAsync(Guid subjectId, CancellationToken ct = default)
     {
-        return Task.FromResult(_demoVariantId);
+        if (!_demoVariantIds.TryGetValue(subjectId, out var variantId))
+        {
+            variantId = Guid.NewGuid();
+            _demoVariantIds.Add(subjectId, variantId);
+        }
+
+        return Task.FromResult(variantId);
     }
 }

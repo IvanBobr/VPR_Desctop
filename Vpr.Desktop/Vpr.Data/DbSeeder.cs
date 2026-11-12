@@ -10,7 +10,8 @@ namespace Vpr.Data
 {
     public static class DbSeeder
     {
-        private const string DemoVariantName = "Демо-вариант ВПР Математика";
+        private const string MathematicsDemoVariantName = "Демо-вариант ВПР Математика";
+        private const string RussianLanguageDemoVariantName = "Демо-вариант ВПР Русский язык";
 
         public static async Task SeedAsync(AppDbContext context, string jsonFilePath = "tasks.json")
         {
@@ -23,17 +24,34 @@ namespace Vpr.Data
 
         public static async Task<Guid?> EnsureDemoVariantAsync(AppDbContext context)
         {
-            var existingVariant = await context.Variants
-                .FirstOrDefaultAsync(variant => variant.Name == DemoVariantName);
-            if (existingVariant is not null)
-                return existingVariant.Id;
+            ArgumentNullException.ThrowIfNull(context);
 
+            var mathematicsVariantId = await EnsureDemoVariantForSubjectAsync(
+                context,
+                "Математика",
+                MathematicsDemoVariantName);
+            var russianLanguageVariantId = await EnsureDemoVariantForSubjectAsync(
+                context,
+                "Русский язык",
+                RussianLanguageDemoVariantName);
+
+            return mathematicsVariantId ?? russianLanguageVariantId;
+        }
+
+        private static async Task<Guid?> EnsureDemoVariantForSubjectAsync(
+            AppDbContext context,
+            string subjectName,
+            string variantName)
+        {
             var subject = await context.Subjects
-                .OrderBy(subject => subject.Name == "Математика" ? 0 : 1)
-                .ThenBy(subject => subject.Name)
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync(item => item.Name == subjectName);
             if (subject is null)
                 return null;
+
+            var existingVariant = await context.Variants
+                .FirstOrDefaultAsync(variant => variant.Name == variantName);
+            if (existingVariant is not null)
+                return existingVariant.Id;
 
             var tasks = await context.Tasks
                 .Where(task => task.SubjectId == subject.Id)
@@ -42,7 +60,7 @@ namespace Vpr.Data
             var variant = new Variant
             {
                 Id = Guid.NewGuid(),
-                Name = DemoVariantName,
+                Name = variantName,
                 SubjectId = subject.Id,
                 CreateBy = "system",
                 TimeLimit = 45,
