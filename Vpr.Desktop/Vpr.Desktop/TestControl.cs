@@ -3,6 +3,12 @@ using Vpr.Core.Models;
 
 namespace Vpr.Desktop;
 
+public enum TestMode
+{
+    Exam,
+    Training
+}
+
 public sealed class TestControl : UserControl
 {
     private static readonly Color Turquoise = Color.FromArgb(0, 140, 163);
@@ -26,6 +32,11 @@ public sealed class TestControl : UserControl
     private readonly RichTextBox _questionTextBox;
     private readonly TextBox _answerTextBox;
     private readonly Button _nextButton;
+    private readonly Button _saveAnswerButton;
+    private readonly Button _showSolutionButton;
+    private readonly Panel _solutionPanel;
+    private readonly RichTextBox _solutionTextBox;
+    private readonly Label _saveStatusLabel;
 
     private int _currentQuestionIndex;
     private int _remainingSeconds = (int)TestDuration.TotalSeconds;
@@ -34,13 +45,15 @@ public sealed class TestControl : UserControl
     private bool _isFinishing;
     private bool _isTransitioning;
     private bool _timeoutPending;
+    private bool _attemptCompleted;
 
     public TestControl(
         MainForm host,
         Guid userId,
         Guid variantId,
         List<TaskDto> tasks,
-        IAttemptService attemptService)
+        IAttemptService attemptService,
+        TestMode mode)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _userId = userId;
@@ -52,7 +65,9 @@ public sealed class TestControl : UserControl
             throw new ArgumentException("Для теста требуется хотя бы одно задание.", nameof(tasks));
 
         AttemptService = attemptService ?? throw new ArgumentNullException(nameof(attemptService));
+        Mode = mode;
         _answers = new string[_tasks.Count];
+        Dock = DockStyle.Fill;
         BackColor = Color.White;
 
         _timerLabel = new Label
@@ -75,7 +90,6 @@ public sealed class TestControl : UserControl
 
         _questionTextBox = new RichTextBox
         {
-            Dock = DockStyle.Fill,
             ReadOnly = true,
             BorderStyle = BorderStyle.None,
             BackColor = CardBackground,
@@ -93,20 +107,35 @@ public sealed class TestControl : UserControl
             AccessibleName = "Ответ"
         };
 
-        _nextButton = new Button
+        _solutionTextBox = new RichTextBox
         {
-            Text = "Далее",
-            Size = new Size(180, 46),
-            Anchor = AnchorStyles.Right,
-            Font = new Font("Segoe UI Semibold", 11, FontStyle.Bold),
-            BackColor = Turquoise,
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat,
-            Cursor = Cursors.Hand
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            BorderStyle = BorderStyle.None,
+            BackColor = Color.White,
+            ForeColor = DarkText,
+            Font = new Font("Segoe UI", 10.5F),
+            ScrollBars = RichTextBoxScrollBars.Vertical,
+            DetectUrls = false,
+            AccessibleName = "Правильный ответ и решение"
         };
-        _nextButton.FlatAppearance.BorderSize = 0;
-        _nextButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(0, 168, 196);
+        _solutionPanel = CreateSolutionPanel();
+        _saveStatusLabel = new Label
+        {
+            Text = string.Empty,
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 9.5F),
+            ForeColor = Turquoise,
+            TextAlign = ContentAlignment.MiddleRight
+        };
+
+        _nextButton = CreateActionButton("Далее", 180);
+        _saveAnswerButton = CreateActionButton("Сохранить ответ", 160);
+        _showSolutionButton = CreateActionButton("Показать решение", 170);
+        _showSolutionButton.Visible = Mode == TestMode.Training;
         _nextButton.Click += NextButton_Click;
+        _saveAnswerButton.Click += SaveAnswerButton_Click;
+        _showSolutionButton.Click += ShowSolutionButton_Click;
 
         var rootLayout = new TableLayoutPanel
         {
@@ -134,6 +163,8 @@ public sealed class TestControl : UserControl
         SetInputEnabled(false);
         ShowCurrentQuestion();
     }
+
+    public TestMode Mode { get; }
 
     protected override void Dispose(bool disposing)
     {
@@ -185,7 +216,7 @@ public sealed class TestControl : UserControl
         });
         brand.Controls.Add(new Label
         {
-            Text = "по математике",
+            Text = Mode == TestMode.Exam ? "Экзамен" : "Тренировка",
             AutoSize = true,
             Font = new Font("Segoe UI Semibold", 18, FontStyle.Bold),
             ForeColor = BannerText,
@@ -194,9 +225,9 @@ public sealed class TestControl : UserControl
 
         var instructions = new Label
         {
-            Text = "Тренировочная работа\n\n" +
+            Text = (Mode == TestMode.Exam ? "Экзаменационная работа\n\n" : "Тренировочная работа\n\n") +
                    "• На выполнение даётся 45 минут.\n" +
-                   "• Работа включает 5 заданий.\n" +
+                   $"• Работа включает {_tasks.Count} заданий.\n" +
                    "• Калькулятором пользоваться нельзя.\n\n" +
                    "Ответы можно менять до завершения теста.",
             Dock = DockStyle.Fill,
@@ -247,7 +278,7 @@ public sealed class TestControl : UserControl
 
         var headerTitle = new Label
         {
-            Text = "Тренировочная работа",
+            Text = Mode == TestMode.Exam ? "Экзаменационная работа" : "Тренировочная работа",
             Dock = DockStyle.Fill,
             Font = new Font("Segoe UI", 15, FontStyle.Bold),
             ForeColor = DarkText,
@@ -283,7 +314,7 @@ public sealed class TestControl : UserControl
             Padding = new Padding(0, 12, 0, 0)
         };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 78));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
 
         var questionAndAnswer = CreateQuestionAndAnswerArea();
         var navigation = CreateNavigationPanel();
@@ -306,14 +337,14 @@ public sealed class TestControl : UserControl
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 92));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
 
         var questionCard = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = 3,
             BackColor = CardBackground,
             Padding = new Padding(20),
             Margin = new Padding(0, 0, 0, 18)
@@ -321,19 +352,30 @@ public sealed class TestControl : UserControl
         questionCard.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         questionCard.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         questionCard.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        questionCard.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
+        var questionTextHost = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = CardBackground
+        };
+        questionTextHost.Controls.Add(_questionTextBox);
+        questionTextHost.Resize += (_, _) => CenterQuestionText(questionTextHost);
+        _questionTextBox.TextChanged += (_, _) => CenterQuestionText(questionTextHost);
         questionCard.Controls.Add(_questionNumberLabel, 0, 0);
-        questionCard.Controls.Add(_questionTextBox, 0, 1);
+        questionCard.Controls.Add(questionTextHost, 0, 1);
+        questionCard.Controls.Add(_solutionPanel, 0, 2);
 
         var answerPanel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = 3,
             Padding = new Padding(0, 0, 0, 8)
         };
         answerPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        answerPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+        answerPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
         answerPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        answerPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
         answerPanel.Controls.Add(new Label
         {
             Text = "Ваш ответ",
@@ -343,20 +385,100 @@ public sealed class TestControl : UserControl
             TextAlign = ContentAlignment.MiddleLeft
         }, 0, 0);
         answerPanel.Controls.Add(_answerTextBox, 0, 1);
+        answerPanel.Controls.Add(_saveStatusLabel, 0, 2);
 
-        var buttonPanel = new Panel { Dock = DockStyle.Fill };
-        buttonPanel.Controls.Add(_nextButton);
-        buttonPanel.Resize += (_, _) =>
+        var buttonPanel = new FlowLayoutPanel
         {
-            _nextButton.Location = new Point(
-                Math.Max(0, buttonPanel.ClientSize.Width - _nextButton.Width),
-                Math.Max(0, (buttonPanel.ClientSize.Height - _nextButton.Height) / 2));
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = false,
+            AutoScroll = true,
+            Margin = new Padding(0)
         };
+        buttonPanel.Controls.Add(_nextButton);
+        buttonPanel.Controls.Add(_saveAnswerButton);
+        buttonPanel.Controls.Add(_showSolutionButton);
 
         layout.Controls.Add(questionCard, 0, 0);
         layout.Controls.Add(answerPanel, 0, 1);
         layout.Controls.Add(buttonPanel, 0, 2);
         return layout;
+    }
+
+    private void CenterQuestionText(Panel host)
+    {
+        if (host.ClientSize.Width <= 0 || host.ClientSize.Height <= 0)
+            return;
+
+        var measuredSize = TextRenderer.MeasureText(
+            _questionTextBox.Text,
+            _questionTextBox.Font,
+            host.ClientSize,
+            TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
+        var height = Math.Min(
+            host.ClientSize.Height,
+            Math.Max(_questionTextBox.Font.Height + 4, measuredSize.Height + 4));
+        _questionTextBox.Size = new Size(host.ClientSize.Width, height);
+        _questionTextBox.Location = new Point(0, (host.ClientSize.Height - height) / 2);
+    }
+
+    private Panel CreateSolutionPanel()
+    {
+        var panel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.White,
+            BorderStyle = BorderStyle.None,
+            Padding = new Padding(10),
+            Visible = false
+        };
+        panel.Paint += (_, e) =>
+        {
+            var bounds = panel.ClientRectangle;
+            bounds.Width--;
+            bounds.Height--;
+            using var pen = new Pen(Turquoise, 2);
+            e.Graphics.DrawRectangle(pen, bounds);
+        };
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(0)
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.Controls.Add(new Label
+        {
+            Text = "Правильный ответ и решение",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI Semibold", 10, FontStyle.Bold),
+            ForeColor = Turquoise,
+            TextAlign = ContentAlignment.MiddleLeft
+        }, 0, 0);
+        layout.Controls.Add(_solutionTextBox, 0, 1);
+        panel.Controls.Add(layout);
+        return panel;
+    }
+
+    private static Button CreateActionButton(string text, int width)
+    {
+        var button = new Button
+        {
+            Text = text,
+            Size = new Size(width, 46),
+            Font = new Font("Segoe UI Semibold", 10.5F, FontStyle.Bold),
+            BackColor = Turquoise,
+            ForeColor = Color.White,
+            FlatStyle = FlatStyle.Flat,
+            Cursor = Cursors.Hand,
+            Margin = new Padding(0, 0, 8, 0)
+        };
+        button.FlatAppearance.BorderSize = 0;
+        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(0, 168, 196);
+        return button;
     }
 
     private Control CreateNavigationPanel()
@@ -415,8 +537,17 @@ public sealed class TestControl : UserControl
 
     private async void NavigationButton_Click(object? sender, EventArgs e)
     {
-        if (_isFinished || _isFinishing || _isTransitioning ||
-            sender is not Button { Tag: int questionIndex })
+        if (sender is not Button { Tag: int questionIndex })
+            return;
+
+        if (_isFinished)
+        {
+            _currentQuestionIndex = questionIndex;
+            ShowCurrentQuestion();
+            return;
+        }
+
+        if (_isFinishing || _isTransitioning)
             return;
 
         await SaveAndNavigateAsync(questionIndex);
@@ -424,7 +555,13 @@ public sealed class TestControl : UserControl
 
     private async void NextButton_Click(object? sender, EventArgs e)
     {
-        if (_isFinished || _isFinishing || _isTransitioning || _attemptId is null)
+        if (_isFinished)
+        {
+            _host.ShowScreen(new CatalogControl(_host, _host.Repository));
+            return;
+        }
+
+        if (_isFinishing || _isTransitioning || _attemptId is null)
             return;
 
         _isTransitioning = true;
@@ -458,6 +595,56 @@ public sealed class TestControl : UserControl
         }
     }
 
+    private async void SaveAnswerButton_Click(object? sender, EventArgs e)
+    {
+        if (_isFinished || _isFinishing || _isTransitioning || _attemptId is null)
+            return;
+
+        _isTransitioning = true;
+        _saveStatusLabel.Text = string.Empty;
+        SetInputEnabled(false);
+        try
+        {
+            var answerSaved = await SaveCurrentAnswerAsync();
+            if (_timeoutPending)
+            {
+                await FinishTestAsync(timedOut: true, answerAlreadySaved: answerSaved);
+                return;
+            }
+
+            if (answerSaved)
+                _saveStatusLabel.Text = "Ответ сохранён";
+        }
+        finally
+        {
+            _isTransitioning = false;
+            if (!_isFinished && !IsDisposed)
+                SetInputEnabled(true);
+        }
+    }
+
+    private void ShowSolutionButton_Click(object? sender, EventArgs e)
+    {
+        if (Mode == TestMode.Exam && !_attemptCompleted)
+            return;
+
+        var task = _tasks[_currentQuestionIndex];
+        var solution = string.IsNullOrWhiteSpace(task.Answer)
+            ? "Правильный ответ не задан."
+            : $"Правильный ответ: {task.Answer}";
+        if (!string.IsNullOrWhiteSpace(task.Solution))
+            solution += $"{Environment.NewLine}{Environment.NewLine}{task.Solution}";
+
+        _solutionTextBox.Text = solution;
+        if (_solutionPanel.Parent is TableLayoutPanel questionCard)
+        {
+            var row = questionCard.GetRow(_solutionPanel);
+            questionCard.RowStyles[row].Height = 120;
+        }
+        _solutionPanel.Visible = true;
+        _showSolutionButton.Visible = false;
+    }
+
     private async void Timer_Tick(object? sender, EventArgs e)
     {
         if (_isFinished || _isFinishing || _timeoutPending)
@@ -465,6 +652,7 @@ public sealed class TestControl : UserControl
 
         _remainingSeconds = Math.Max(0, _remainingSeconds - 1);
         _timerLabel.Text = FormatRemainingTime();
+        _timerLabel.ForeColor = _remainingSeconds < 300 ? Color.Red : DarkText;
         if (_remainingSeconds == 0)
         {
             _timer.Stop();
@@ -479,9 +667,20 @@ public sealed class TestControl : UserControl
         _questionNumberLabel.Text = $"Задание {_currentQuestionIndex + 1} из {_tasks.Count}";
         _questionTextBox.Text = _tasks[_currentQuestionIndex].Text;
         _answerTextBox.Text = _answers[_currentQuestionIndex];
-        _nextButton.Text = _currentQuestionIndex == _tasks.Count - 1
-            ? "Завершить тест"
-            : "Далее";
+        _saveStatusLabel.Text = string.Empty;
+        _showSolutionButton.Visible = Mode == TestMode.Training || _attemptCompleted;
+        if (!_isFinished)
+        {
+            _nextButton.Text = _currentQuestionIndex == _tasks.Count - 1
+                ? "Завершить тест"
+                : "Далее";
+        }
+        _solutionPanel.Visible = false;
+        if (_solutionPanel.Parent is TableLayoutPanel questionCard)
+        {
+            var row = questionCard.GetRow(_solutionPanel);
+            questionCard.RowStyles[row].Height = 0;
+        }
 
         for (var index = 0; index < _tasks.Count; index++)
         {
@@ -594,7 +793,16 @@ public sealed class TestControl : UserControl
                 return;
 
             var score = await AttemptService.FinishAttemptAsync(attemptId);
+            _attemptCompleted = true;
             _isFinished = true;
+            _showSolutionButton.Visible = true;
+            _showSolutionButton.Enabled = true;
+            _saveAnswerButton.Enabled = false;
+            _answerTextBox.Enabled = false;
+            _nextButton.Text = "В каталог";
+            _nextButton.Enabled = true;
+            foreach (var button in _navigationButtons)
+                button.Enabled = true;
 
             var message = timedOut
                 ? $"Время вышло!\nРезультат: {score} из {_tasks.Count}."
@@ -606,11 +814,6 @@ public sealed class TestControl : UserControl
                 timedOut ? "Время вышло" : "Тест завершен",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
-
-            _host.ShowScreen(new CatalogControl(
-                _host,
-                _host.Repository,
-                _host.AttemptService));
         }
         catch (Exception ex)
         {
@@ -634,6 +837,7 @@ public sealed class TestControl : UserControl
     {
         _answerTextBox.Enabled = enabled;
         _nextButton.Enabled = enabled;
+        _saveAnswerButton.Enabled = enabled;
         foreach (var button in _navigationButtons)
             button.Enabled = enabled;
     }

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Vpr.Core.Contracts;
-using Vpr.Core.Interfaces;
 using Vpr.Core.Models;
 
 namespace Vpr.Desktop;
@@ -13,10 +12,10 @@ public sealed class CatalogControl : UserControl
     private static readonly Color CardBackground = Color.FromArgb(235, 245, 247);
 
     private readonly ITaskRepository _repository;
-    private readonly IAttemptService _attemptService;
     private readonly MainForm _host;
     private readonly ComboBox _subjectFilter;
     private readonly ComboBox _gradeFilter;
+    private readonly ComboBox _modeFilter;
     private readonly Button _startTestButton;
     private readonly FlowLayoutPanel _cardsPanel;
     private readonly Label _statusLabel;
@@ -29,12 +28,10 @@ public sealed class CatalogControl : UserControl
 
     public CatalogControl(
         MainForm host,
-        ITaskRepository repository,
-        IAttemptService attemptService)
+        ITaskRepository repository)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
-        _attemptService = attemptService ?? throw new ArgumentNullException(nameof(attemptService));
         BackColor = PageBackground;
         Padding = new Padding(28, 22, 28, 16);
 
@@ -49,6 +46,10 @@ public sealed class CatalogControl : UserControl
 
         _subjectFilter = CreateFilterComboBox(240);
         _gradeFilter = CreateFilterComboBox(150);
+        _modeFilter = CreateFilterComboBox(150);
+        _modeFilter.Items.Add(new ModeFilterOption(TestMode.Exam, "Экзамен"));
+        _modeFilter.Items.Add(new ModeFilterOption(TestMode.Training, "Тренировка"));
+        _modeFilter.SelectedIndex = 0;
         _subjectFilter.SelectedIndexChanged += Filter_SelectedIndexChanged;
         _gradeFilter.SelectedIndexChanged += Filter_SelectedIndexChanged;
         _startTestButton = new Button
@@ -77,6 +78,8 @@ public sealed class CatalogControl : UserControl
         filters.Controls.Add(_subjectFilter);
         filters.Controls.Add(CreateFilterLabel("Класс"));
         filters.Controls.Add(_gradeFilter);
+        filters.Controls.Add(CreateFilterLabel("Режим"));
+        filters.Controls.Add(_modeFilter);
         filters.Controls.Add(_startTestButton);
 
         _cardsPanel = new FlowLayoutPanel
@@ -255,30 +258,13 @@ public sealed class CatalogControl : UserControl
     private async void StartTestButton_Click(object? sender, EventArgs e)
     {
         var selectedTasks = _displayedTasks;
-        if (_host.AuthenticatedUserId is not Guid userId || selectedTasks.Count == 0)
+        if (_host.AuthenticatedUserId is null || selectedTasks.Count == 0)
             return;
 
         _startTestButton.Enabled = false;
         try
         {
-            var subjectId = selectedTasks[0].SubjectId;
-            var variantId = await _repository.GetOrCreateDemoVariantAsync(subjectId);
-            var studentTasks = selectedTasks
-                .Where(task => task.SubjectId == subjectId)
-                .Select(task => task with
-                {
-                    Answer = null,
-                    Solution = null,
-                    SolutionImageName = null
-                })
-                .ToList();
-
-            _host.ShowScreen(new TestControl(
-                _host,
-                userId,
-                variantId,
-                studentTasks,
-                _attemptService));
+            await _host.OpenTestAsync(selectedTasks, SelectedMode);
         }
         catch (Exception ex)
         {
@@ -304,7 +290,7 @@ public sealed class CatalogControl : UserControl
     {
         var card = new Panel
         {
-            Size = new Size(320, 205),
+            Size = new Size(320, 220),
             BackColor = CardBackground,
             BorderStyle = BorderStyle.FixedSingle,
             Margin = new Padding(0, 0, 24, 24),
@@ -330,6 +316,7 @@ public sealed class CatalogControl : UserControl
             Text = task.Text,
             Location = new Point(14, 42),
             Size = new Size(278, 74),
+            AutoSize = false,
             Font = new Font("Segoe UI", 12, FontStyle.Bold),
             ForeColor = DarkText,
             AutoEllipsis = true
@@ -347,18 +334,28 @@ public sealed class CatalogControl : UserControl
 
         var detailsButton = new Button
         {
-            Text = "Подробнее",
+            Text = "Пройти задание",
             Location = new Point(14, 150),
             Size = new Size(278, 38),
             Font = new Font("Segoe UI Semibold", 10.5F, FontStyle.Bold),
             BackColor = Turquoise,
             ForeColor = Color.White,
             FlatStyle = FlatStyle.Flat,
-            AccessibleName = $"Подробнее: {task.Text}"
+            AccessibleName = $"Пройти задание: {task.Text}"
         };
         detailsButton.FlatAppearance.BorderSize = 0;
         detailsButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(0, 168, 196);
-        detailsButton.Click += (_, _) => ShowTaskDetails(task, subjectName);
+
+        EventHandler openTask = async (_, _) => await OpenTaskAsync(task, SelectedMode);
+        card.Cursor = Cursors.Hand;
+        subjectLabel.Cursor = Cursors.Hand;
+        questionLabel.Cursor = Cursors.Hand;
+        detailsLabel.Cursor = Cursors.Hand;
+        card.Click += openTask;
+        subjectLabel.Click += openTask;
+        questionLabel.Click += openTask;
+        detailsLabel.Click += openTask;
+        detailsButton.Click += openTask;
 
         card.Controls.Add(subjectLabel);
         card.Controls.Add(questionLabel);
@@ -367,15 +364,29 @@ public sealed class CatalogControl : UserControl
         return card;
     }
 
-    private void ShowTaskDetails(TaskDto task, string subjectName)
+    private async Task OpenTaskAsync(TaskDto task, TestMode mode)
     {
-        MessageBox.Show(
-            this,
-            $"{subjectName}, {task.Grade} класс\n\n{task.Text}",
-            "Задание",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Information);
+        if (_host.AuthenticatedUserId is null)
+            return;
+
+        try
+        {
+            await _host.OpenTestAsync(new[] { task }, mode);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            MessageBox.Show(
+                this,
+                "Не удалось открыть задание. Проверьте локальную базу данных.",
+                "Ошибка",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
     }
+
+    private TestMode SelectedMode =>
+        (_modeFilter.SelectedItem as ModeFilterOption)?.Mode ?? TestMode.Exam;
 
     private void SetStatus(string message)
     {
@@ -392,6 +403,11 @@ public sealed class CatalogControl : UserControl
     }
 
     private sealed record GradeFilterOption(int? Grade, string Name)
+    {
+        public override string ToString() => Name;
+    }
+
+    private sealed record ModeFilterOption(TestMode Mode, string Name)
     {
         public override string ToString() => Name;
     }
