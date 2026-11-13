@@ -118,7 +118,7 @@ namespace Vpr.Data
 
             foreach (var item in taskItems)
             {
-                if (string.IsNullOrWhiteSpace(item.Subject) || string.IsNullOrWhiteSpace(item.Text))
+                if (string.IsNullOrWhiteSpace(item.Subject) || (string.IsNullOrWhiteSpace(item.Text) && string.IsNullOrWhiteSpace(item.ImageName)))
                     continue;
 
                 if (!subjectsCache.TryGetValue(item.Subject.Trim(), out var subject))
@@ -154,7 +154,7 @@ namespace Vpr.Data
                     TopicId = topic.Id,
                     Grade = item.Grade,
                     Type = item.Type ?? "Краткий ответ",
-                    Text = item.Text,
+                    Text = string.IsNullOrWhiteSpace(item.Text) ? "Задание на изображении" : item.Text,
                     ImageName = string.IsNullOrWhiteSpace(item.ImageName) ? null : item.ImageName.Trim(),
                     Answer = item.Answer ?? string.Empty,
                     Solution = string.IsNullOrWhiteSpace(item.Solution) ? null : item.Solution,
@@ -173,7 +173,8 @@ namespace Vpr.Data
             public string Subject { get; set; } = string.Empty;
             public string Topic { get; set; } = string.Empty;
             public string Type { get; set; } = string.Empty;
-            public string Text { get; set; } = string.Empty;
+            public string? Text { get; set; }
+
             public string? ImageName { get; set; }
             public string Answer { get; set; } = string.Empty;
             public string? Solution { get; set; }
