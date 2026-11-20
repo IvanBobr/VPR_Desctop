@@ -234,7 +234,7 @@ public sealed class CatalogControl : UserControl
     private void RenderCards(IEnumerable<TaskDto> tasks)
     {
         _cardsPanel.SuspendLayout();
-        _cardsPanel.Controls.Clear();
+        ClearCardControls();
 
         var taskList = tasks.ToList();
         _displayedTasks = taskList;
@@ -322,6 +322,24 @@ public sealed class CatalogControl : UserControl
             AutoEllipsis = true
         };
 
+        var taskImage = TaskImageLoader.TryLoad(task.ImageName);
+        PictureBox? imagePreview = null;
+        if (taskImage is not null)
+        {
+            questionLabel.Size = new Size(174, 74);
+            imagePreview = new PictureBox
+            {
+                Image = taskImage,
+                Location = new Point(202, 42),
+                Size = new Size(90, 74),
+                SizeMode = PictureBoxSizeMode.Zoom,
+                BackColor = Color.White,
+                BorderStyle = BorderStyle.FixedSingle,
+                Cursor = Cursors.Hand,
+                AccessibleName = $"Иллюстрация: {task.Text}"
+            };
+        }
+
         var detailsLabel = new Label
         {
             Text = $"{task.Grade} класс  •  {task.Type}",
@@ -356,9 +374,16 @@ public sealed class CatalogControl : UserControl
         questionLabel.Click += openTask;
         detailsLabel.Click += openTask;
         detailsButton.Click += openTask;
+        if (imagePreview is not null)
+            imagePreview.Click += openTask;
 
         card.Controls.Add(subjectLabel);
         card.Controls.Add(questionLabel);
+        if (imagePreview is not null)
+        {
+            card.Controls.Add(imagePreview);
+            card.Disposed += (_, _) => taskImage?.Dispose();
+        }
         card.Controls.Add(detailsLabel);
         card.Controls.Add(detailsButton);
         return card;
@@ -392,9 +417,20 @@ public sealed class CatalogControl : UserControl
     {
         _statusLabel.Text = message;
         _cardsPanel.SuspendLayout();
-        _cardsPanel.Controls.Clear();
+        ClearCardControls();
         _cardsPanel.Controls.Add(_statusLabel);
         _cardsPanel.ResumeLayout();
+    }
+
+    private void ClearCardControls()
+    {
+        foreach (var control in _cardsPanel.Controls.Cast<Control>().ToArray())
+        {
+            if (!ReferenceEquals(control, _statusLabel))
+                control.Dispose();
+        }
+
+        _cardsPanel.Controls.Clear();
     }
 
     private sealed record SubjectFilterOption(Guid? Id, string Name)
