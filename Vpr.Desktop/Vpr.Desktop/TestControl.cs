@@ -106,6 +106,7 @@ public sealed class TestControl : UserControl
         _taskImageBox = new PictureBox
         {
             Dock = DockStyle.Fill,
+            Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
             BackColor = CardBackground,
             SizeMode = PictureBoxSizeMode.Zoom,
             Margin = new Padding(0, 12, 0, 0),
@@ -376,7 +377,7 @@ public sealed class TestControl : UserControl
         };
         questionContent.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         questionContent.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        questionContent.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
+        questionContent.RowStyles.Add(new RowStyle(SizeType.Percent, 0));
         questionContent.Controls.Add(_questionTextBox, 0, 0);
         questionContent.Controls.Add(_taskImageBox, 0, 1);
         questionCard.Controls.Add(_questionNumberLabel, 0, 0);
@@ -683,7 +684,14 @@ public sealed class TestControl : UserControl
         _taskImageBox.Image = TaskImageLoader.TryLoad(currentTask.ImageName);
         previousImage?.Dispose();
         if (_questionTextBox.Parent is TableLayoutPanel questionContent)
-            questionContent.RowStyles[1].Height = _taskImageBox.Image is null ? 0 : 180;
+        {
+            var hasImage = _taskImageBox.Image is not null;
+            questionContent.RowStyles[0].SizeType = SizeType.Percent;
+            questionContent.RowStyles[0].Height = hasImage ? 35 : 100;
+            questionContent.RowStyles[1].SizeType = hasImage ? SizeType.Percent : SizeType.Absolute;
+            questionContent.RowStyles[1].Height = hasImage ? 65 : 0;
+            _taskImageBox.Visible = hasImage;
+        }
         _answerTextBox.Text = _answers[_currentQuestionIndex];
         _saveStatusLabel.Text = string.Empty;
         _showSolutionButton.Visible = Mode == TestMode.Training || _attemptCompleted;
