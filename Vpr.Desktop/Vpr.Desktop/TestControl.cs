@@ -30,6 +30,7 @@ public sealed class TestControl : UserControl
     private readonly Label _timerLabel;
     private readonly Label _questionNumberLabel;
     private readonly RichTextBox _questionTextBox;
+    private readonly PictureBox _taskImageBox;
     private readonly TextBox _answerTextBox;
     private readonly Button _nextButton;
     private readonly Button _saveAnswerButton;
@@ -100,6 +101,16 @@ public sealed class TestControl : UserControl
             ScrollBars = RichTextBoxScrollBars.Vertical,
             DetectUrls = false,
             AccessibleName = "Текст задания"
+        };
+
+        _taskImageBox = new PictureBox
+        {
+            Dock = DockStyle.Fill,
+            Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+            BackColor = CardBackground,
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Margin = new Padding(0, 12, 0, 0),
+            AccessibleName = "Иллюстрация к заданию"
         };
 
         _answerTextBox = new TextBox
@@ -175,6 +186,7 @@ public sealed class TestControl : UserControl
         {
             _timer.Stop();
             _timer.Dispose();
+            _taskImageBox.Image?.Dispose();
         }
 
         base.Dispose(disposing);
@@ -356,8 +368,20 @@ public sealed class TestControl : UserControl
         questionCard.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         questionCard.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         questionCard.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
+        var questionContent = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(0)
+        };
+        questionContent.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        questionContent.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        questionContent.RowStyles.Add(new RowStyle(SizeType.Percent, 0));
+        questionContent.Controls.Add(_questionTextBox, 0, 0);
+        questionContent.Controls.Add(_taskImageBox, 0, 1);
         questionCard.Controls.Add(_questionNumberLabel, 0, 0);
-        questionCard.Controls.Add(_questionTextBox, 0, 1);
+        questionCard.Controls.Add(questionContent, 0, 1);
         questionCard.Controls.Add(_solutionPanel, 0, 2);
 
         var answerPanel = new TableLayoutPanel
@@ -654,7 +678,20 @@ public sealed class TestControl : UserControl
     private void ShowCurrentQuestion()
     {
         _questionNumberLabel.Text = $"Задание {_currentQuestionIndex + 1} из {_tasks.Count}";
-        _questionTextBox.Text = _tasks[_currentQuestionIndex].Text;
+        var currentTask = _tasks[_currentQuestionIndex];
+        _questionTextBox.Text = currentTask.Text;
+        var previousImage = _taskImageBox.Image;
+        _taskImageBox.Image = TaskImageLoader.TryLoad(currentTask.ImageName);
+        previousImage?.Dispose();
+        if (_questionTextBox.Parent is TableLayoutPanel questionContent)
+        {
+            var hasImage = _taskImageBox.Image is not null;
+            questionContent.RowStyles[0].SizeType = SizeType.Percent;
+            questionContent.RowStyles[0].Height = hasImage ? 35 : 100;
+            questionContent.RowStyles[1].SizeType = hasImage ? SizeType.Percent : SizeType.Absolute;
+            questionContent.RowStyles[1].Height = hasImage ? 65 : 0;
+            _taskImageBox.Visible = hasImage;
+        }
         _answerTextBox.Text = _answers[_currentQuestionIndex];
         _saveStatusLabel.Text = string.Empty;
         _showSolutionButton.Visible = Mode == TestMode.Training || _attemptCompleted;

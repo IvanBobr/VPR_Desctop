@@ -13,12 +13,14 @@ namespace Vpr.Data
         private const string MathematicsDemoVariantName = "Демо-вариант ВПР Математика";
         private const string RussianLanguageDemoVariantName = "Демо-вариант ВПР Русский язык";
 
-        public static async Task SeedAsync(AppDbContext context, string jsonFilePath = "tasks.json")
+        public static async Task SeedAsync(AppDbContext context, string? jsonFilePath = null)
         {
             await context.Database.MigrateAsync();
 
             await SeedUsersAsync(context);
-            await SeedTasksFromJsonAsync(context, jsonFilePath);
+            await SeedTasksFromJsonAsync(
+                context,
+                jsonFilePath ?? Path.Combine(AppContext.BaseDirectory, "tasks.json"));
             await EnsureDemoVariantAsync(context);
         }
 
@@ -118,7 +120,8 @@ namespace Vpr.Data
 
             foreach (var item in taskItems)
             {
-                if (string.IsNullOrWhiteSpace(item.Subject) || (string.IsNullOrWhiteSpace(item.Text) && string.IsNullOrWhiteSpace(item.ImageName)))
+                if (string.IsNullOrWhiteSpace(item.Subject) ||
+                    (string.IsNullOrWhiteSpace(item.Text) && string.IsNullOrWhiteSpace(item.ImageName)))
                     continue;
 
                 if (!subjectsCache.TryGetValue(item.Subject.Trim(), out var subject))
@@ -154,7 +157,9 @@ namespace Vpr.Data
                     TopicId = topic.Id,
                     Grade = item.Grade,
                     Type = item.Type ?? "Краткий ответ",
-                    Text = string.IsNullOrWhiteSpace(item.Text) ? "Задание на изображении" : item.Text,
+                    Text = string.IsNullOrWhiteSpace(item.Text)
+                        ? "Задание на изображении"
+                        : item.Text,
                     ImageName = string.IsNullOrWhiteSpace(item.ImageName) ? null : item.ImageName.Trim(),
                     Answer = item.Answer ?? string.Empty,
                     Solution = string.IsNullOrWhiteSpace(item.Solution) ? null : item.Solution,
@@ -174,7 +179,6 @@ namespace Vpr.Data
             public string Topic { get; set; } = string.Empty;
             public string Type { get; set; } = string.Empty;
             public string? Text { get; set; }
-
             public string? ImageName { get; set; }
             public string Answer { get; set; } = string.Empty;
             public string? Solution { get; set; }
