@@ -2,6 +2,7 @@
 using System;
 using System.Threading.Tasks;
 using Vpr.Core.Interfaces;
+using Vpr.Core.Models;
 using Vpr.Data.Entities;
 
 namespace Vpr.Data.Services
@@ -15,14 +16,16 @@ namespace Vpr.Data.Services
             _contextFactory = contextFactory ?? throw new ArgumentNullException(nameof(contextFactory));
         }
 
-        public async Task<Guid?> AuthenticateAsync(string login, string password)
+        public async Task<UserDto?> AuthenticateAsync(string login, string password)
         {
             await using var context = await _contextFactory.CreateDbContextAsync();
-            var user = await context.Users.FirstOrDefaultAsync(u => u.Login == login);
+            var user = await context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Login == login);
             if (user == null) return null;
 
             bool isValid = BCrypt.Net.BCrypt.Verify(password, user.PasswordHash);
-            return isValid ? user.Id : null;
+            if (!isValid) return null;
+
+            return new UserDto(user.Id, user.Login, user.DisplayName, user.Role);
         }
 
         public async Task<Guid> RegisterUserAsync(string login, string password, string role, string displayName)

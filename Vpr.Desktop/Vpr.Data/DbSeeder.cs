@@ -78,27 +78,38 @@ namespace Vpr.Data
         {
             if (await context.Users.AnyAsync()) return;
 
-            var student = new User
+            var users = new List<User>
             {
-                Id = Guid.NewGuid(),
-                Login = "student",
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
-                Role = "Student",
-                DisplayName = "Иванов Иван (Ученик)"
+                new User
+                {
+                    Id = Guid.NewGuid(),
+                    Login = "student",
+                    PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
+                    Role = "Student",
+                    DisplayName = "Иванов Иван (Ученик)"
+                },
+                new User
+                {
+                    Id = Guid.NewGuid(),
+                    Login = "teacher",
+                    PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
+                    Role = "Teacher",
+                    DisplayName = "Смирнова Елена (Учитель)"
+                },
+                new User
+                {
+                    Id = Guid.NewGuid(),
+                    Login = "admin",
+                    PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
+                    Role = "Admin",
+                    DisplayName = "Администратор системы"
+                }
             };
 
-            var teacher = new User
-            {
-                Id = Guid.NewGuid(),
-                Login = "teacher",
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword("admin"),
-                Role = "Teacher",
-                DisplayName = "Смирнова Елена (Учитель)"
-            };
-
-            await context.Users.AddRangeAsync(student, teacher);
+            await context.Users.AddRangeAsync(users);
             await context.SaveChangesAsync();
         }
+
 
         private static async Task SeedTasksFromJsonAsync(AppDbContext context, string jsonFilePath)
         {
