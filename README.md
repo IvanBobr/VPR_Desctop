@@ -8,9 +8,11 @@
 
 ## Для пользователей
 
-1. Скачайте архив с релизом: **[Releases → v1.1.0](https://github.com/IvanBobr/VPR_Desctop/releases/tag/v1.1.0)** (кнопка `ZIP`).
-2. Распакуйте архив в любую папку (рядом должны лежать `Vpr.Desktop.exe`, `tasks.json` и папка `picters`).
-3. Запустите `Vpr.Desktop.exe`.
+1. Откройте страницу релиза: **[Releases → v1.1.0](https://github.com/IvanBobr/VPR_Desctop/releases/tag/v1.1.0)**.
+2. В блоке **Assets** скачайте **`Vpr.Desktop-v1.1.0-win-x64-SingleExe.zip`** (~67 МБ).
+   > Файлы `Source code (zip/tar.gz)` и `Vpr.Desktop-v1.1.0-source.zip` — это исходники без exe, они нужны только разработчикам.
+3. Распакуйте архив: внутри папка `SingleExe` с `Vpr.Desktop.exe`, `tasks.json` и папкой `picters`.
+4. Запустите `Vpr.Desktop.exe`.
 
 **Данные для входа:** логин `student`, пароль `123456`.
 
@@ -21,6 +23,8 @@
 ## Для разработчиков
 
 **Требования:** Windows 10/11 x64, .NET 8 SDK.
+
+Можно склонировать репозиторий или скачать `Vpr.Desktop-v1.1.0-source.zip` из [Assets релиза](https://github.com/IvanBobr/VPR_Desctop/releases/tag/v1.1.0) (там только код, без exe).
 
 ```powershell
 # 1. Клонирование
