@@ -13,11 +13,19 @@ namespace Vpr.Data
         private const string MathematicsDemoVariantName = "Демо-вариант ВПР Математика";
         private const string RussianLanguageDemoVariantName = "Демо-вариант ВПР Русский язык";
 
+        // Демо-аккаунты: единый пароль для показа на защите.
+        private static readonly (string Login, string Password, string Role, string DisplayName)[] DemoUsers =
+        {
+            ("student", "123456", "Student", "Иванов Иван (Ученик)"),
+            ("teacher", "123456", "Teacher", "Смирнова Елена (Учитель)"),
+            ("admin", "123456", "Admin", "Администратор системы")
+        };
+
         public static async Task SeedAsync(AppDbContext context, string? jsonFilePath = null)
         {
             await context.Database.MigrateAsync();
 
-            await SeedUsersAsync(context);
+            await EnsureDemoUsersAsync(context);
             await SeedTasksFromJsonAsync(
                 context,
                 jsonFilePath ?? Path.Combine(AppContext.BaseDirectory, "tasks.json"));
@@ -74,40 +82,37 @@ namespace Vpr.Data
             return variant.Id;
         }
 
-        private static async Task SeedUsersAsync(AppDbContext context)
+        // Создаёт отсутствующие демо-аккаунты и приводит пароли существующих к актуальным.
+        // Работает и на уже существующей базе (старые пароли обновятся при запуске).
+        private static async Task EnsureDemoUsersAsync(AppDbContext context)
         {
-            if (await context.Users.AnyAsync()) return;
+            var changed = false;
 
-            var users = new List<User>
+            foreach (var (login, password, role, displayName) in DemoUsers)
             {
-                new User
-                {
-                    Id = Guid.NewGuid(),
-                    Login = "student",
-                    PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
-                    Role = "Student",
-                    DisplayName = "Иванов Иван (Ученик)"
-                },
-                new User
-                {
-                    Id = Guid.NewGuid(),
-                    Login = "teacher",
-                    PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
-                    Role = "Teacher",
-                    DisplayName = "Смирнова Елена (Учитель)"
-                },
-                new User
-                {
-                    Id = Guid.NewGuid(),
-                    Login = "admin",
-                    PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
-                    Role = "Admin",
-                    DisplayName = "Администратор системы"
-                }
-            };
+                var user = await context.Users.FirstOrDefaultAsync(u => u.Login == login);
 
-            await context.Users.AddRangeAsync(users);
-            await context.SaveChangesAsync();
+                if (user is null)
+                {
+                    await context.Users.AddAsync(new User
+                    {
+                        Id = Guid.NewGuid(),
+                        Login = login,
+                        PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+                        Role = role,
+                        DisplayName = displayName
+                    });
+                    changed = true;
+                }
+                else if (!BCrypt.Net.BCrypt.Verify(password, user.PasswordHash))
+                {
+                    user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
+                    changed = true;
+                }
+            }
+
+            if (changed)
+                await context.SaveChangesAsync();
         }
 
 

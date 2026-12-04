@@ -112,7 +112,8 @@ public sealed class LoginControl : UserControl
                 return;
             }
 
-            _host.SetAuthenticatedUser(userId.Id);
+            var role = await _userService.GetUserRoleAsync(userId.Id);
+            _host.SetAuthenticatedUser(userId.Id, role);
             _host.ShowScreen(new CatalogControl(
                 _host,
                 _host.Repository));

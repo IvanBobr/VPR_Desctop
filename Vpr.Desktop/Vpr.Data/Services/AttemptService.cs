@@ -1,8 +1,10 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Vpr.Core.Interfaces;
+using Vpr.Core.Models;
 using Vpr.Data.Entities;
 
 namespace Vpr.Data.Services
@@ -99,6 +101,56 @@ namespace Vpr.Data.Services
 
             await context.SaveChangesAsync();
             return score;
+        }
+
+        public async Task<IReadOnlyList<AttemptResultDto>> GetUserAttemptsAsync(Guid userId)
+        {
+            await using var context = await _contextFactory.CreateDbContextAsync();
+
+            // Только завершённые попытки. Сортировка по дате делается в памяти:
+            // SQLite не умеет ORDER BY по DateTimeOffset.
+            var attempts = await context.Attempts
+                .AsNoTracking()
+                .Where(a => a.UserId == userId && a.Score != null)
+                .ToListAsync();
+
+            if (attempts.Count == 0)
+                return Array.Empty<AttemptResultDto>();
+
+            // Максимум баллов = число заданий, из которых состояла попытка.
+            // При старте теста для каждого задания создаётся пустой ответ,
+            // поэтому число ответов попытки равно числу заданий в тесте.
+            var attemptIds = attempts.Select(a => a.Id).ToList();
+            var answerCounts = await context.Answers
+                .AsNoTracking()
+                .Where(a => attemptIds.Contains(a.AttemptId))
+                .GroupBy(a => a.AttemptId)
+                .Select(g => new { AttemptId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.AttemptId, x => x.Count);
+
+            var variantIds = attempts.Select(a => a.VariantId).Distinct().ToList();
+            var variants = await context.Variants
+                .AsNoTracking()
+                .Where(v => variantIds.Contains(v.Id))
+                .Select(v => new { v.Id, v.Name, TaskCount = v.Tasks.Count })
+                .ToDictionaryAsync(x => x.Id);
+
+            return attempts
+                .OrderByDescending(a => a.FinishedAt ?? a.StartedAt)
+                .Select(a =>
+                {
+                    variants.TryGetValue(a.VariantId, out var variant);
+                    var maxScore = answerCounts.TryGetValue(a.Id, out var answered)
+                        ? answered
+                        : variant?.TaskCount ?? 0;
+
+                    return new AttemptResultDto(
+                        a.FinishedAt ?? a.StartedAt,
+                        a.Score!.Value,
+                        maxScore,
+                        variant?.Name ?? "—");
+                })
+                .ToList();
         }
     }
 }
