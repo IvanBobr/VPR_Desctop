@@ -137,13 +137,18 @@ public sealed class CabinetControl : UserControl
     {
         if (e.RowIndex < 0 || _variantsGrid.Columns[e.ColumnIndex] is not DataGridViewButtonColumn)
             return;
-        if (_variantsGrid.Rows[e.RowIndex].Tag is not Guid variantId)
+
+        var row = _variantsGrid.Rows[e.RowIndex];
+        if (row.Tag is not Guid variantId)
             return;
+
+        // Лимит времени берём из колонки «Время, мин»; по умолчанию 45 минут.
+        var timeLimit = int.TryParse(row.Cells[3].Value?.ToString(), out var minutes) ? minutes : 45;
 
         _variantsGrid.Enabled = false;
         try
         {
-            await _host.OpenVariantAsync(variantId);
+            await _host.OpenVariantAsync(variantId, timeLimit);
         }
         catch (Exception ex)
         {

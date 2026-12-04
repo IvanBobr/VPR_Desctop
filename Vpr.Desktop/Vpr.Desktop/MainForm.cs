@@ -136,8 +136,9 @@ public partial class MainForm : Form
         ShowScreen(new TestControl(this, userId, variantId, testTasks, AttemptService, mode));
     }
 
-    // Запускает тест по конкретному варианту (например, созданному учителем).
-    public async Task OpenVariantAsync(Guid variantId)
+    // Запускает тест по конкретному варианту (например, созданному учителем)
+    // с лимитом времени, который задал учитель.
+    public async Task OpenVariantAsync(Guid variantId, int timeLimitMinutes)
     {
         if (AuthenticatedUserId is not Guid userId)
             throw new InvalidOperationException("Для прохождения теста необходимо войти в систему.");
@@ -146,7 +147,8 @@ public partial class MainForm : Form
         if (tasks.Count == 0)
             throw new InvalidOperationException("В выбранном варианте нет заданий.");
 
-        ShowScreen(new TestControl(this, userId, variantId, tasks, AttemptService, TestMode.Exam));
+        ShowScreen(new TestControl(
+            this, userId, variantId, tasks, AttemptService, TestMode.Exam, timeLimitMinutes));
     }
 
     private async Task StartDefaultTestAsync(Button button)

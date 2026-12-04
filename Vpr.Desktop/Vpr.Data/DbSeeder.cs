@@ -13,12 +13,19 @@ namespace Vpr.Data
         private const string MathematicsDemoVariantName = "Демо-вариант ВПР Математика";
         private const string RussianLanguageDemoVariantName = "Демо-вариант ВПР Русский язык";
 
+        // Демо-аккаунты: пароль = логин + "123".
+        private static readonly (string Login, string Password, string Role, string DisplayName)[] DemoUsers =
+        {
+            ("student", "student123", "Student", "Иванов Иван (Ученик)"),
+            ("teacher", "teacher123", "Teacher", "Смирнова Елена (Учитель)"),
+            ("admin", "admin123", "Admin", "Администратор")
+        };
+
         public static async Task SeedAsync(AppDbContext context, string jsonFilePath = "tasks.json")
         {
             await context.Database.MigrateAsync();
 
-            await SeedUsersAsync(context);
-            await EnsureAdminAsync(context);
+            await EnsureDemoUsersAsync(context);
             await SeedTasksFromJsonAsync(context, jsonFilePath);
             await EnsureDemoVariantAsync(context);
         }
@@ -73,50 +80,37 @@ namespace Vpr.Data
             return variant.Id;
         }
 
-        private static async Task SeedUsersAsync(AppDbContext context)
+        // Создаёт отсутствующие демо-аккаунты и приводит пароли существующих к актуальным.
+        // Работает и на уже существующей базе (старые пароли обновятся при запуске).
+        private static async Task EnsureDemoUsersAsync(AppDbContext context)
         {
-            if (await context.Users.AnyAsync()) return;
+            var changed = false;
 
-            var student = new User
+            foreach (var (login, password, role, displayName) in DemoUsers)
             {
-                Id = Guid.NewGuid(),
-                Login = "student",
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword("123456"),
-                Role = "Student",
-                DisplayName = "Иванов Иван (Ученик)"
-            };
+                var user = await context.Users.FirstOrDefaultAsync(u => u.Login == login);
 
-            var teacher = new User
-            {
-                Id = Guid.NewGuid(),
-                Login = "teacher",
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword("admin"),
-                Role = "Teacher",
-                DisplayName = "Смирнова Елена (Учитель)"
-            };
+                if (user is null)
+                {
+                    await context.Users.AddAsync(new User
+                    {
+                        Id = Guid.NewGuid(),
+                        Login = login,
+                        PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+                        Role = role,
+                        DisplayName = displayName
+                    });
+                    changed = true;
+                }
+                else if (!BCrypt.Net.BCrypt.Verify(password, user.PasswordHash))
+                {
+                    user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
+                    changed = true;
+                }
+            }
 
-            await context.Users.AddRangeAsync(student, teacher);
-            await context.SaveChangesAsync();
-        }
-
-        // Отдельно от SeedUsersAsync: тот выходит, если в базе уже есть пользователи,
-        // и админ не появился бы в уже существующей базе.
-        private static async Task EnsureAdminAsync(AppDbContext context)
-        {
-            if (await context.Users.AnyAsync(u => u.Role == "Admin" || u.Login == "admin"))
-                return;
-
-            var admin = new User
-            {
-                Id = Guid.NewGuid(),
-                Login = "admin",
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword("admin123"),
-                Role = "Admin",
-                DisplayName = "Администратор"
-            };
-
-            await context.Users.AddAsync(admin);
-            await context.SaveChangesAsync();
+            if (changed)
+                await context.SaveChangesAsync();
         }
 
         private static async Task SeedTasksFromJsonAsync(AppDbContext context, string jsonFilePath)

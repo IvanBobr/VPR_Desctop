@@ -53,7 +53,9 @@ public sealed class TestControl : UserControl
         Guid variantId,
         List<TaskDto> tasks,
         IAttemptService attemptService,
-        TestMode mode)
+        TestMode mode,
+        int timeLimitMinutes = 45)
+
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _userId = userId;
@@ -66,6 +68,7 @@ public sealed class TestControl : UserControl
 
         AttemptService = attemptService ?? throw new ArgumentNullException(nameof(attemptService));
         Mode = mode;
+        _remainingSeconds = Math.Max(1, timeLimitMinutes) * 60;
         _answers = new string[_tasks.Count];
         Dock = DockStyle.Fill;
         BackColor = Color.White;
@@ -229,7 +232,7 @@ public sealed class TestControl : UserControl
         var instructions = new Label
         {
             Text = (Mode == TestMode.Exam ? "Экзаменационная работа\n\n" : "Тренировочная работа\n\n") +
-                   "• На выполнение даётся 45 минут.\n" +
+                   $"• На выполнение даётся {_remainingSeconds / 60} минут.\n" +
                    $"• Работа включает {_tasks.Count} заданий.\n" +
                    "• Калькулятором пользоваться нельзя.\n\n" +
                    "Ответы можно менять до завершения теста.",
@@ -725,6 +728,12 @@ public sealed class TestControl : UserControl
         try
         {
             _attemptId = await AttemptService.StartAttemptAsync(_userId, _variantId);
+
+            // Пустые ответы на все задания фиксируют в базе, из скольких заданий
+            // состоит попытка (нужно для максимума баллов в кабинете).
+            foreach (var task in _tasks)
+                await AttemptService.SaveAnswerAsync(_attemptId.Value, task.Id, string.Empty);
+
             SetInputEnabled(true);
             _timer.Start();
         }

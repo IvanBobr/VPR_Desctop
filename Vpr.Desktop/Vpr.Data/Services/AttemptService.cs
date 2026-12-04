@@ -117,7 +117,17 @@ namespace Vpr.Data.Services
             if (attempts.Count == 0)
                 return Array.Empty<AttemptResultDto>();
 
-            // Максимум баллов = число заданий в варианте этой попытки.
+            // Максимум баллов = число заданий, из которых состояла попытка.
+            // При старте теста для каждого задания создаётся пустой ответ,
+            // поэтому число ответов попытки равно числу заданий в тесте.
+            var attemptIds = attempts.Select(a => a.Id).ToList();
+            var answerCounts = await context.Answers
+                .AsNoTracking()
+                .Where(a => attemptIds.Contains(a.AttemptId))
+                .GroupBy(a => a.AttemptId)
+                .Select(g => new { AttemptId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.AttemptId, x => x.Count);
+
             var variantIds = attempts.Select(a => a.VariantId).Distinct().ToList();
             var variants = await context.Variants
                 .AsNoTracking()
@@ -130,10 +140,14 @@ namespace Vpr.Data.Services
                 .Select(a =>
                 {
                     variants.TryGetValue(a.VariantId, out var variant);
+                    var maxScore = answerCounts.TryGetValue(a.Id, out var answered)
+                        ? answered
+                        : variant?.TaskCount ?? 0;
+
                     return new AttemptResultDto(
                         a.FinishedAt ?? a.StartedAt,
                         a.Score!.Value,
-                        variant?.TaskCount ?? 0,
+                        maxScore,
                         variant?.Name ?? "—");
                 })
                 .ToList();
