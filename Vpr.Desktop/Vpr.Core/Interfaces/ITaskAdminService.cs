@@ -6,8 +6,8 @@ namespace Vpr.Core.Interfaces
 {
     public interface ITaskAdminService
     {
-        Task<Guid> CreateTaskAsync(TaskDto taskDto);
-        Task UpdateTaskAsync(TaskDto taskDto);
-        Task DeleteTaskAsync(Guid taskId);
+        Task<Guid> CreateTaskAsync(TaskDto taskDto, Guid? performedByUserId = null);
+        Task UpdateTaskAsync(TaskDto taskDto, Guid? performedByUserId = null);
+        Task DeleteTaskAsync(Guid taskId, Guid? performedByUserId = null);
     }
 }

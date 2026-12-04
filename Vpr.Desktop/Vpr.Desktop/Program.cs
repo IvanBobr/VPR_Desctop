@@ -40,7 +40,16 @@ internal static class Program
         ITaskRepository repository = new SqliteTaskRepository(options);
         IUserService userService = new UserService(contextFactory);
         IAttemptService attemptService = new AttemptService(contextFactory);
+        IVariantService variantService = new VariantService(contextFactory);
+        IExportService exportService = new ExportService(contextFactory);
+        ITaskAdminService taskAdminService = new TaskAdminService(contextFactory);
 
-        Application.Run(new MainForm(repository, userService, attemptService));
+        Application.Run(new MainForm(
+            repository,
+            userService,
+            attemptService,
+            variantService,
+            exportService,
+            taskAdminService));
     }
 }

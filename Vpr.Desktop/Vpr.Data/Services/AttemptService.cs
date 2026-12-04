@@ -145,11 +145,69 @@ namespace Vpr.Data.Services
                         : variant?.TaskCount ?? 0;
 
                     return new AttemptResultDto(
+                        a.Id,
                         a.FinishedAt ?? a.StartedAt,
                         a.Score!.Value,
                         maxScore,
                         variant?.Name ?? "—");
                 })
+                .ToList();
+        }
+
+        public async Task<IReadOnlyList<TopicProgressDto>> GetTopicProgressAsync(Guid userId)
+        {
+            await using var context = await _contextFactory.CreateDbContextAsync();
+
+            var attemptIds = await context.Attempts
+                .AsNoTracking()
+                .Where(a => a.UserId == userId && a.Score != null)
+                .Select(a => a.Id)
+                .ToListAsync();
+
+            if (attemptIds.Count == 0)
+                return Array.Empty<TopicProgressDto>();
+
+            // Сравнение ответа с эталоном делаем в памяти: SQLite не умеет OrdinalIgnoreCase + Trim.
+            var rows = await context.Answers
+                .AsNoTracking()
+                .Where(answer => attemptIds.Contains(answer.AttemptId))
+                .Join(
+                    context.Tasks.AsNoTracking(),
+                    answer => answer.TaskId,
+                    task => task.Id,
+                    (answer, task) => new { answer.Value, task.TopicId, task.SubjectId, task.Answer })
+                .ToListAsync();
+
+            if (rows.Count == 0)
+                return Array.Empty<TopicProgressDto>();
+
+            var topicIds = rows.Select(row => row.TopicId).Distinct().ToList();
+            var topicNames = await context.Topics
+                .AsNoTracking()
+                .Where(topic => topicIds.Contains(topic.Id))
+                .ToDictionaryAsync(topic => topic.Id, topic => topic.Name);
+            var subjectNames = await context.Subjects
+                .AsNoTracking()
+                .ToDictionaryAsync(subject => subject.Id, subject => subject.Name);
+
+            return rows
+                .GroupBy(row => row.TopicId)
+                .Select(group =>
+                {
+                    var correct = group.Count(row => string.Equals(
+                        row.Value?.Trim(),
+                        row.Answer?.Trim(),
+                        StringComparison.OrdinalIgnoreCase));
+                    var subjectId = group.First().SubjectId;
+
+                    return new TopicProgressDto(
+                        group.Key,
+                        topicNames.TryGetValue(group.Key, out var topicName) ? topicName : "Без темы",
+                        subjectNames.TryGetValue(subjectId, out var subjectName) ? subjectName : "—",
+                        correct,
+                        group.Count());
+                })
+                .OrderByDescending(item => item.Total)
                 .ToList();
         }
     }

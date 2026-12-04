@@ -13,5 +13,8 @@ namespace Vpr.Core.Interfaces
 
         // Завершённые попытки пользователя, новые сверху.
         Task<IReadOnlyList<AttemptResultDto>> GetUserAttemptsAsync(Guid userId);
+
+        // Прогресс по темам: доля правильных ответов в завершённых попытках (ТЗ FR-25).
+        Task<IReadOnlyList<TopicProgressDto>> GetTopicProgressAsync(Guid userId);
     }
 }

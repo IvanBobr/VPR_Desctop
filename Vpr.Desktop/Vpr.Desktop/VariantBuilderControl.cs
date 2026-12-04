@@ -1,4 +1,6 @@
 ﻿using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
 using Vpr.Core.Contracts;
 using Vpr.Core.Models;
 
@@ -17,6 +19,7 @@ public sealed class VariantBuilderControl : UserControl
     private readonly NumericUpDown _timeBox;
     private readonly DataGridView _grid;
     private readonly Button _saveButton;
+    private readonly Button _exportButton;
     private readonly Label _infoLabel;
 
     private IReadOnlyList<TaskDto> _allTasks = Array.Empty<TaskDto>();
@@ -140,6 +143,23 @@ public sealed class VariantBuilderControl : UserControl
         _saveButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(0, 168, 196);
         _saveButton.Click += SaveButton_Click;
 
+        _exportButton = new Button
+        {
+            Text = "Экспорт в файл",
+            AutoSize = true,
+            MinimumSize = new Size(160, 40),
+            Font = new Font("Segoe UI Semibold", 10),
+            BackColor = Color.White,
+            ForeColor = Turquoise,
+            FlatStyle = FlatStyle.Flat,
+            Margin = new Padding(0, 0, 20, 0),
+            Cursor = Cursors.Hand,
+            AccessibleName = "Экспорт выбранных заданий в файл"
+        };
+        _exportButton.FlatAppearance.BorderColor = Turquoise;
+        _exportButton.FlatAppearance.BorderSize = 1;
+        _exportButton.Click += ExportButton_Click;
+
         _infoLabel = new Label
         {
             Text = "Загрузка каталога...",
@@ -158,6 +178,7 @@ public sealed class VariantBuilderControl : UserControl
             Padding = new Padding(0, 8, 0, 0)
         };
         bottom.Controls.Add(_saveButton);
+        bottom.Controls.Add(_exportButton);
         bottom.Controls.Add(_infoLabel);
 
         var layout = new TableLayoutPanel
@@ -179,6 +200,8 @@ public sealed class VariantBuilderControl : UserControl
         Controls.Add(layout);
 
         Load += async (_, _) => await LoadCatalogAsync();
+
+        MaiTheme.ApplyMaiStyle(this);
     }
 
     private async Task LoadCatalogAsync()
@@ -275,12 +298,13 @@ public sealed class VariantBuilderControl : UserControl
         _saveButton.Enabled = false;
         try
         {
-            await _repository.CreateVariantAsync(
+            var variantId = await _host.VariantService.CreateDraftAsync(
                 name,
                 subject.Id,
                 userId.ToString(),
-                (int)_timeBox.Value,
-                taskIds);
+                (int)_timeBox.Value);
+            await _host.VariantService.SaveVariantTasksAsync(variantId, taskIds);
+            await _host.VariantService.PublishVariantAsync(variantId);
 
             MessageBox.Show(
                 this,
@@ -307,6 +331,107 @@ public sealed class VariantBuilderControl : UserControl
             if (!IsDisposed)
                 _saveButton.Enabled = true;
         }
+    }
+
+    // Экспорт собранного варианта в JSON-файл через диалог сохранения.
+    private void ExportButton_Click(object? sender, EventArgs e)
+    {
+        if (_subjectBox.SelectedItem is not SubjectOption subject)
+        {
+            Warn("Выберите предмет.");
+            return;
+        }
+
+        var selectedIds = GetSelectedTaskIds();
+        if (selectedIds.Count == 0)
+        {
+            Warn("Отметьте галочками хотя бы одно задание для экспорта.");
+            return;
+        }
+
+        var name = _nameBox.Text.Trim();
+        if (name.Length == 0)
+            name = $"Вариант ВПР {subject.Name}";
+
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Экспорт варианта в файл",
+            Filter = "Файл варианта ВПР (*.vpr)|*.vpr|JSON-файл (*.json)|*.json|Все файлы (*.*)|*.*",
+            FileName = MakeSafeFileName(name) + ".vpr",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            AddExtension = true,
+            OverwritePrompt = true
+        };
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        try
+        {
+            var tasks = _allTasks
+                .Where(task => selectedIds.Contains(task.Id))
+                .OrderBy(task => task.Grade)
+                .ThenBy(task => task.Text)
+                .Select(task => new
+                {
+                    task.Id,
+                    task.Grade,
+                    task.Type,
+                    task.Text,
+                    task.Answer,
+                    task.ImageName,
+                    task.Solution,
+                    task.SolutionImageName
+                })
+                .ToList();
+
+            var payload = new
+            {
+                Name = name,
+                Subject = subject.Name,
+                TimeLimit = (int)_timeBox.Value,
+                CreatedBy = _host.AuthenticatedUserId?.ToString() ?? "teacher",
+                ExportedAt = DateTimeOffset.Now,
+                TaskCount = tasks.Count,
+                Tasks = tasks
+            };
+
+            var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            });
+
+            File.WriteAllText(dialog.FileName, json, new UTF8Encoding(false));
+
+            MessageBox.Show(
+                this,
+                $"Вариант «{name}» экспортирован.{Environment.NewLine}Файл: {dialog.FileName}",
+                "Экспорт завершён",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            MessageBox.Show(
+                this,
+                "Не удалось сохранить файл варианта.",
+                "Ошибка экспорта",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
+    }
+
+    private static string MakeSafeFileName(string value)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var builder = new StringBuilder(value.Length);
+        foreach (var symbol in value)
+            builder.Append(invalid.Contains(symbol) ? '_' : symbol);
+
+        var result = builder.ToString().Trim();
+        return result.Length == 0 ? "variant" : result;
     }
 
     private void Warn(string message)

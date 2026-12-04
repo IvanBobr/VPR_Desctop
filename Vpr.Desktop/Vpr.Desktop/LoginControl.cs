@@ -78,6 +78,8 @@ public sealed class LoginControl : UserControl
         };
 
         Controls.Add(container);
+
+        MaiTheme.ApplyMaiStyle(this);
     }
 
     private async void LoginButton_Click(object? sender, EventArgs e)

@@ -7,3 +7,9 @@
 .localpilot/
 ConsoleApp_KR/
 ConsoleApp_KR.zip
+
+# Посторонние папки и артефакты сборки, не относящиеся к проекту ВПР.СП
+/CoevolutionPursuit/
+/publish/
+/release/
+

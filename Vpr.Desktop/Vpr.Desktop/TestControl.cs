@@ -27,6 +27,7 @@ public sealed class TestControl : UserControl
     private readonly string[] _answers;
     private readonly List<Button> _navigationButtons = new();
     private readonly System.Windows.Forms.Timer _timer;
+    private readonly System.Windows.Forms.Timer _autoSaveTimer;
     private readonly Label _timerLabel;
     private readonly Label _questionNumberLabel;
     private readonly RichTextBox _questionTextBox;
@@ -170,15 +171,22 @@ public sealed class TestControl : UserControl
 
         _timer = new System.Windows.Forms.Timer { Interval = 1000 };
         _timer.Tick += Timer_Tick;
+        _autoSaveTimer = new System.Windows.Forms.Timer { Interval = 30_000 };
+        _autoSaveTimer.Tick += AutoSaveTimer_Tick;
         Load += async (_, _) => await StartAttemptAsync();
         VisibleChanged += (_, _) =>
         {
             if (!Visible)
+            {
                 _timer.Stop();
+                _autoSaveTimer.Stop();
+            }
         };
 
         SetInputEnabled(false);
         ShowCurrentQuestion();
+
+        MaiTheme.ApplyMaiStyle(this);
     }
 
     public TestMode Mode { get; }
@@ -189,6 +197,8 @@ public sealed class TestControl : UserControl
         {
             _timer.Stop();
             _timer.Dispose();
+            _autoSaveTimer.Stop();
+            _autoSaveTimer.Dispose();
             _taskImageBox.Image?.Dispose();
         }
 
@@ -773,6 +783,7 @@ public sealed class TestControl : UserControl
 
             SetInputEnabled(true);
             _timer.Start();
+            _autoSaveTimer.Start();
         }
         catch (Exception ex)
         {
@@ -821,6 +832,7 @@ public sealed class TestControl : UserControl
 
         _isFinishing = true;
         _timer.Stop();
+        _autoSaveTimer.Stop();
         SetInputEnabled(false);
         try
         {
@@ -865,6 +877,32 @@ public sealed class TestControl : UserControl
             _isFinishing = false;
             if (!_isFinished && !IsDisposed)
                 SetInputEnabled(true);
+        }
+    }
+
+    // ТЗ FR-16: каждые 30 секунд автосохраняем ответ, если он изменился.
+    private async void AutoSaveTimer_Tick(object? sender, EventArgs e)
+    {
+        if (_isFinished || _isFinishing || _attemptId is not Guid attemptId)
+            return;
+
+        var questionIndex = _currentQuestionIndex;
+        var answerValue = _answerTextBox.Text;
+        if (string.Equals(answerValue, _answers[questionIndex], StringComparison.Ordinal))
+            return;
+
+        try
+        {
+            _answers[questionIndex] = answerValue;
+            await AttemptService.SaveAnswerAsync(attemptId, _tasks[questionIndex].Id, answerValue);
+            if (!IsDisposed)
+                _saveStatusLabel.Text = $"Автосохранено в {DateTime.Now:HH:mm:ss}";
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine(ex);
+            if (!IsDisposed)
+                _saveStatusLabel.Text = "Автосохранение не удалось";
         }
     }
 

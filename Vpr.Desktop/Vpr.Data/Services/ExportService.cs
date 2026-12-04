@@ -11,16 +11,18 @@ namespace Vpr.Data.Services
 {
     public class ExportService : IExportService
     {
-        private readonly AppDbContext _context;
+        private readonly IDbContextFactory<AppDbContext> _contextFactory;
 
-        public ExportService(AppDbContext context)
+        public ExportService(IDbContextFactory<AppDbContext> contextFactory)
         {
-            _context = context;
+            _contextFactory = contextFactory ?? throw new ArgumentNullException(nameof(contextFactory));
         }
 
         public async Task<string> ExportAttemptToVprrAsync(Guid attemptId, string destinationFilePath)
         {
-            var attempt = await _context.Attempts.AsNoTracking()
+            await using var context = await _contextFactory.CreateDbContextAsync();
+
+            var attempt = await context.Attempts.AsNoTracking()
                 .FirstOrDefaultAsync(a => a.Id == attemptId);
 
             if (attempt == null)
@@ -28,18 +30,18 @@ namespace Vpr.Data.Services
                 throw new InvalidOperationException("Попытка для экспорта не найдена.");
             }
 
-            var user = await _context.Users.AsNoTracking()
+            var user = await context.Users.AsNoTracking()
                 .FirstOrDefaultAsync(u => u.Id == attempt.UserId);
 
-            var variant = await _context.Variants.AsNoTracking()
+            var variant = await context.Variants.AsNoTracking()
                 .FirstOrDefaultAsync(v => v.Id == attempt.VariantId);
 
-            var answers = await _context.Answers.AsNoTracking()
+            var answers = await context.Answers.AsNoTracking()
                 .Where(a => a.AttemptId == attemptId)
                 .ToListAsync();
 
             var taskIds = answers.Select(a => a.TaskId).ToList();
-            var tasks = await _context.Tasks.AsNoTracking()
+            var tasks = await context.Tasks.AsNoTracking()
                 .Where(t => taskIds.Contains(t.Id))
                 .ToDictionaryAsync(t => t.Id);
 

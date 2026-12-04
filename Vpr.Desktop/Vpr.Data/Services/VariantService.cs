@@ -150,13 +150,40 @@ namespace Vpr.Data.Services
             if (File.Exists(destinationFilePath))
                 File.Delete(destinationFilePath);
 
+            // Картинки заданий кладём в архив, чтобы вариант открывался на другом ПК.
+            var imageNames = package.Tasks
+                .SelectMany(task => new[] { task.ImageName, task.SolutionImageName })
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name!.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
             using (var fileStream = new FileStream(destinationFilePath, FileMode.Create))
             using (var archive = new ZipArchive(fileStream, ZipArchiveMode.Create))
             {
                 var entry = archive.CreateEntry("variant.json");
-                using var entryStream = entry.Open();
-                using var writer = new StreamWriter(entryStream);
-                await writer.WriteAsync(jsonContent);
+                using (var entryStream = entry.Open())
+                using (var writer = new StreamWriter(entryStream))
+                {
+                    await writer.WriteAsync(jsonContent);
+                }
+
+                var addedImages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var imageName in imageNames)
+                {
+                    var sourcePath = TryResolveImageFile(imageName);
+                    if (sourcePath is null)
+                        continue;
+
+                    var entryName = "images/" + NormalizeArchiveEntryName(imageName);
+                    if (entryName.Length <= "images/".Length || !addedImages.Add(entryName))
+                        continue;
+
+                    var imageEntry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
+                    await using var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    await using var target = imageEntry.Open();
+                    await source.CopyToAsync(target);
+                }
             }
 
             return destinationFilePath;
@@ -174,9 +201,14 @@ namespace Vpr.Data.Services
                 var entry = archive.GetEntry("variant.json")
                     ?? throw new InvalidDataException("Архив .vpr повреждён: отсутствует файл variant.json.");
 
-                using var entryStream = entry.Open();
-                using var reader = new StreamReader(entryStream);
-                jsonContent = await reader.ReadToEndAsync();
+                using (var entryStream = entry.Open())
+                using (var reader = new StreamReader(entryStream))
+                {
+                    jsonContent = await reader.ReadToEndAsync();
+                }
+
+                // Картинки из архива распаковываем в локальную папку picters.
+                await ExtractImagesAsync(archive);
             }
 
             var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
@@ -247,6 +279,79 @@ namespace Vpr.Data.Services
             await context.Variants.AddAsync(variant);
             await context.SaveChangesAsync();
             return variant.Id;
+        }
+
+        private static readonly string[] ImageSubdirectories = { "picters", "Images", string.Empty };
+
+        private static string GetLocalPictersDirectory()
+            => Path.Combine(AppContext.BaseDirectory, "picters");
+
+        // Ищем файл картинки там же, где его ищет TaskImageLoader в приложении.
+        private static string? TryResolveImageFile(string imageName)
+        {
+            if (Path.IsPathRooted(imageName) && File.Exists(imageName))
+                return imageName;
+
+            foreach (var root in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+            {
+                foreach (var subdirectory in ImageSubdirectories)
+                {
+                    var candidate = subdirectory.Length == 0
+                        ? Path.Combine(root, imageName)
+                        : Path.Combine(root, subdirectory, imageName);
+                    if (File.Exists(candidate))
+                        return candidate;
+                }
+            }
+
+            return null;
+        }
+
+        private static string NormalizeArchiveEntryName(string imageName)
+        {
+            var normalized = imageName.Replace('\\', '/').Trim('/');
+            while (normalized.StartsWith("../", StringComparison.Ordinal))
+                normalized = normalized.Substring(3);
+            return normalized;
+        }
+
+        // Распаковывает папку images/ из .vpr в локальную папку picters рядом с приложением.
+        private static async Task<int> ExtractImagesAsync(ZipArchive archive)
+        {
+            const string prefix = "images/";
+            var imageEntries = archive.Entries
+                .Where(item => item.FullName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && item.Length > 0)
+                .ToList();
+            if (imageEntries.Count == 0)
+                return 0;
+
+            var pictersDirectory = Path.GetFullPath(GetLocalPictersDirectory());
+            Directory.CreateDirectory(pictersDirectory);
+
+            var extracted = 0;
+            foreach (var imageEntry in imageEntries)
+            {
+                var relativePath = imageEntry.FullName
+                    .Substring(prefix.Length)
+                    .Replace('/', Path.DirectorySeparatorChar);
+                if (string.IsNullOrWhiteSpace(relativePath))
+                    continue;
+
+                var targetPath = Path.GetFullPath(Path.Combine(pictersDirectory, relativePath));
+                if (!targetPath.StartsWith(pictersDirectory, StringComparison.OrdinalIgnoreCase))
+                    continue; // защита от выхода за пределы папки picters
+
+                var targetDirectory = Path.GetDirectoryName(targetPath);
+                if (!string.IsNullOrEmpty(targetDirectory))
+                    Directory.CreateDirectory(targetDirectory);
+
+                await using var source = imageEntry.Open();
+                await using var target = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                await source.CopyToAsync(target);
+                extracted++;
+            }
+
+            return extracted;
         }
 
         private sealed class VariantExportPackage

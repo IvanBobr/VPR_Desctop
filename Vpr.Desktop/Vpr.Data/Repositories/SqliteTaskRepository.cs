@@ -179,6 +179,37 @@ public sealed class SqliteTaskRepository : ITaskRepository
             .ToList();
     }
 
+    public async Task<IReadOnlyList<VariantDto>> GetAllVariantsAsync(CancellationToken ct = default)
+    {
+        await using var db = new AppDbContext(_options);
+
+        var variants = await db.Variants
+            .AsNoTracking()
+            .Select(variant => new
+            {
+                variant.Id,
+                variant.Name,
+                variant.SubjectId,
+                variant.TimeLimit,
+                TaskCount = variant.Tasks.Count
+            })
+            .ToListAsync(ct);
+
+        var subjectNames = await db.Subjects
+            .AsNoTracking()
+            .ToDictionaryAsync(subject => subject.Id, subject => subject.Name, ct);
+
+        return variants
+            .OrderBy(variant => variant.Name)
+            .Select(variant => new VariantDto(
+                variant.Id,
+                variant.Name,
+                subjectNames.TryGetValue(variant.SubjectId, out var subjectName) ? subjectName : "—",
+                variant.TimeLimit,
+                variant.TaskCount))
+            .ToList();
+    }
+
     public async Task<IReadOnlyList<TaskDto>> GetVariantTasksAsync(
         Guid variantId,
         CancellationToken ct = default)

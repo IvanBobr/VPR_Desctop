@@ -13,6 +13,7 @@ namespace Vpr.Data
         public DbSet<Variant> Variants { get; set; }
         public DbSet<Attempt> Attempts { get; set; }
         public DbSet<Answer> Answers { get; set; }
+        public DbSet<AuditLog> AuditLogs { get; set; }
 
         // Добавили пустой конструктор для инструментов миграции EF Core
         public AppDbContext()
@@ -46,6 +47,15 @@ namespace Vpr.Data
                     j => j.HasOne<TaskEntity>().WithMany().HasForeignKey("TaskId"),
                     j => j.HasOne<Variant>().WithMany().HasForeignKey("VariantId")
                 );
+
+            // Журнал аудита (ТЗ FR-35).
+            modelBuilder.Entity<AuditLog>(entity =>
+            {
+                entity.Property(log => log.Action).HasMaxLength(64).IsRequired();
+                entity.Property(log => log.UserLogin).HasMaxLength(64);
+                entity.Property(log => log.Details).HasMaxLength(512);
+                entity.HasIndex(log => log.Timestamp);
+            });
         }
     }
 }

@@ -25,6 +25,18 @@ namespace Vpr.Data.Services
             bool isValid = BCrypt.Net.BCrypt.Verify(password, user.PasswordHash);
             if (!isValid) return null;
 
+            // ТЗ FR-35: вход в систему фиксируем в журнале аудита.
+            await context.AuditLogs.AddAsync(new AuditLog
+            {
+                Id = Guid.NewGuid(),
+                Timestamp = DateTimeOffset.UtcNow,
+                UserId = user.Id,
+                UserLogin = user.Login,
+                Action = "Login",
+                Details = $"Вход в систему, роль {user.Role}"
+            });
+            await context.SaveChangesAsync();
+
             return new UserDto(user.Id, user.Login, user.DisplayName, user.Role);
         }
 

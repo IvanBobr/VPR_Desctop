@@ -50,6 +50,11 @@ public class MockTaskRepository : ITaskRepository
         return Task.FromResult<IReadOnlyList<VariantDto>>(Array.Empty<VariantDto>());
     }
 
+    public Task<IReadOnlyList<VariantDto>> GetAllVariantsAsync(CancellationToken ct = default)
+    {
+        return Task.FromResult<IReadOnlyList<VariantDto>>(Array.Empty<VariantDto>());
+    }
+
     public Task<IReadOnlyList<TaskDto>> GetVariantTasksAsync(Guid variantId, CancellationToken ct = default)
     {
         return Task.FromResult<IReadOnlyList<TaskDto>>(Array.Empty<TaskDto>());

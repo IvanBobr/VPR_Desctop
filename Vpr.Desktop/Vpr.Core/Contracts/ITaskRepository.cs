@@ -20,6 +20,9 @@ public interface ITaskRepository
     // Варианты, созданные учителями (демо-варианты системы не включаются).
     Task<IReadOnlyList<VariantDto>> GetCustomVariantsAsync(CancellationToken ct = default);
 
+    // Все варианты из базы, включая демонстрационные (для экспорта учителем).
+    Task<IReadOnlyList<VariantDto>> GetAllVariantsAsync(CancellationToken ct = default);
+
     // Задания конкретного варианта.
     Task<IReadOnlyList<TaskDto>> GetVariantTasksAsync(Guid variantId, CancellationToken ct = default);
 }

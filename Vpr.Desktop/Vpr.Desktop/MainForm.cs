@@ -10,6 +10,9 @@ public partial class MainForm : Form
     private const string RoleTeacher = "Teacher";
     private const string RoleAdmin = "Admin";
 
+    // Один тест — случайная выборка заданий, а не все 135 из базы.
+    private const int TasksPerTest = 10;
+
     private Panel _contentPanel;
     private Panel _menu;
 
@@ -17,17 +20,26 @@ public partial class MainForm : Form
     public ITaskRepository Repository { get; }
     public IUserService UserService { get; }
     public IAttemptService AttemptService { get; }
+    public IVariantService VariantService { get; }
+    public IExportService ExportService { get; }
+    public ITaskAdminService TaskAdminService { get; }
     public Guid? AuthenticatedUserId { get; private set; }
     public string? UserRole { get; private set; }
 
     public MainForm(
         ITaskRepository repository,
         IUserService userService,
-        IAttemptService attemptService)
+        IAttemptService attemptService,
+        IVariantService variantService,
+        IExportService exportService,
+        ITaskAdminService taskAdminService)
     {
         Repository = repository ?? throw new ArgumentNullException(nameof(repository));
         UserService = userService ?? throw new ArgumentNullException(nameof(userService));
         AttemptService = attemptService ?? throw new ArgumentNullException(nameof(attemptService));
+        VariantService = variantService ?? throw new ArgumentNullException(nameof(variantService));
+        ExportService = exportService ?? throw new ArgumentNullException(nameof(exportService));
+        TaskAdminService = taskAdminService ?? throw new ArgumentNullException(nameof(taskAdminService));
 
         Text = "ВПР.СП";
         Size = new Size(1280, 720);
@@ -97,7 +109,7 @@ public partial class MainForm : Form
             items.Add(btnStartTest);
 
             var btnCabinet = CreateMenuButton("Кабинет");
-            btnCabinet.Click += (s, e) => ShowScreen(new CabinetControl(this, userId));
+            btnCabinet.Click += (s, e) => ShowScreen(new CabinetControl(this, userId, ExportService));
             items.Add(btnCabinet);
         }
         else if (IsRole(RoleTeacher))
@@ -109,7 +121,7 @@ public partial class MainForm : Form
         else if (IsRole(RoleAdmin))
         {
             var btnAdmin = CreateMenuButton("Админка");
-            btnAdmin.Click += (s, e) => ShowScreen(new AdminControl(Repository));
+            btnAdmin.Click += (s, e) => ShowScreen(new AdminControl(Repository, TaskAdminService, userId));
             items.Add(btnAdmin);
         }
 
@@ -129,11 +141,14 @@ public partial class MainForm : Form
 
         var subjectId = tasks[0].SubjectId;
         var variantId = await Repository.GetOrCreateDemoVariantAsync(subjectId);
+        // В один тест берём случайное подмножество заданий (10 из всех по предмету).
         var testTasks = tasks
             .Where(task => task.SubjectId == subjectId)
+            .OrderBy(_ => Guid.NewGuid())
+            .Take(TasksPerTest)
             .ToList();
 
-        ShowScreen(new TestControl(this, userId, variantId, testTasks, AttemptService, mode));
+        ShowScreen(new TestControl(this, userId, variantId, MaskAnswers(testTasks), AttemptService, mode));
     }
 
     // Запускает тест по конкретному варианту (например, созданному учителем)
@@ -148,7 +163,7 @@ public partial class MainForm : Form
             throw new InvalidOperationException("В выбранном варианте нет заданий.");
 
         ShowScreen(new TestControl(
-            this, userId, variantId, tasks, AttemptService, TestMode.Exam, timeLimitMinutes));
+            this, userId, variantId, MaskAnswers(tasks), AttemptService, TestMode.Exam, timeLimitMinutes));
     }
 
     private async Task StartDefaultTestAsync(Button button)
@@ -189,6 +204,14 @@ public partial class MainForm : Form
                 button.Enabled = AuthenticatedUserId.HasValue;
         }
     }
+
+    // ТЗ FR-07: учитель и администратор видят правильные ответы, ученик — нет.
+    private bool CanSeeAnswers => IsRole(RoleTeacher) || IsRole(RoleAdmin);
+
+    private List<TaskDto> MaskAnswers(IReadOnlyList<TaskDto> tasks) =>
+        CanSeeAnswers
+            ? tasks.ToList()
+            : tasks.Select(task => task with { Answer = null, Solution = null }).ToList();
 
     private static Button CreateMenuButton(string text)
     {

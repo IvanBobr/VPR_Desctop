@@ -23,7 +23,13 @@ public record TaskFilter(
     int? Grade = null, string? SearchText = null);
 
 // Завершённая попытка для личного кабинета: дата, балл, максимум баллов и название варианта.
-public record AttemptResultDto(DateTimeOffset Date, int Score, int MaxScore, string VariantName);
+public record AttemptResultDto(Guid Id, DateTimeOffset Date, int Score, int MaxScore, string VariantName);
+
+// Прогресс ученика по теме: сколько ответов дано и сколько из них верных (ТЗ FR-25).
+public record TopicProgressDto(Guid TopicId, string TopicName, string SubjectName, int Correct, int Total)
+{
+    public int Percent => Total == 0 ? 0 : (int)Math.Round(Correct * 100.0 / Total);
+}
 
 // Вариант, созданный учителем, для списка в кабинете ученика.
 public record VariantDto(Guid Id, string Name, string SubjectName, int TimeLimit, int TaskCount);

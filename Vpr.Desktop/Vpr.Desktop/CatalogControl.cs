@@ -44,6 +44,56 @@ public sealed class CatalogControl : UserControl
             TextAlign = ContentAlignment.MiddleLeft
         };
 
+        var header = new Panel { Dock = DockStyle.Fill, BackColor = PageBackground };
+        header.Controls.Add(title);
+
+        // Экспорт/импорт вариантов доступны только учителю.
+        if (string.Equals(_host.UserRole, "Teacher", StringComparison.OrdinalIgnoreCase))
+        {
+            var importButton = new Button
+            {
+                Text = "Импортировать вариант",
+                AutoSize = true,
+                MinimumSize = new Size(200, 40),
+                Font = new Font("Segoe UI Semibold", 10, FontStyle.Bold),
+                BackColor = Color.White,
+                ForeColor = Turquoise,
+                FlatStyle = FlatStyle.Flat,
+                Margin = new Padding(0, 8, 10, 0),
+                Cursor = Cursors.Hand,
+                AccessibleName = "Импортировать вариант из файла .vpr"
+            };
+            importButton.FlatAppearance.BorderColor = Turquoise;
+            importButton.Click += async (_, _) => await ImportVariantAsync();
+
+            var exportButton = new Button
+            {
+                Text = "Экспортировать вариант",
+                AutoSize = true,
+                MinimumSize = new Size(200, 40),
+                Font = new Font("Segoe UI Semibold", 10, FontStyle.Bold),
+                BackColor = Turquoise,
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Margin = new Padding(0, 8, 0, 0),
+                Cursor = Cursors.Hand,
+                AccessibleName = "Экспортировать выбранный вариант в файл .vpr"
+            };
+            exportButton.FlatAppearance.BorderSize = 0;
+            exportButton.Click += async (_, _) => await ExportVariantAsync();
+
+            var teacherButtons = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Right,
+                AutoSize = true,
+                WrapContents = false,
+                BackColor = PageBackground
+            };
+            teacherButtons.Controls.Add(importButton);
+            teacherButtons.Controls.Add(exportButton);
+            header.Controls.Add(teacherButtons);
+        }
+
         _subjectFilter = CreateFilterComboBox(240);
         _gradeFilter = CreateFilterComboBox(150);
         _modeFilter = CreateFilterComboBox(150);
@@ -112,12 +162,14 @@ public sealed class CatalogControl : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.Controls.Add(title, 0, 0);
+        layout.Controls.Add(header, 0, 0);
         layout.Controls.Add(filters, 0, 1);
         layout.Controls.Add(_cardsPanel, 0, 2);
         Controls.Add(layout);
 
         Load += async (_, _) => await LoadCatalogAsync();
+
+        MaiTheme.ApplyMaiStyle(this);
     }
 
     private static ComboBox CreateFilterComboBox(int width)
@@ -162,7 +214,7 @@ public sealed class CatalogControl : UserControl
                 return;
 
             var subjects = await subjectsTask;
-            _tasks = await tasksTask;
+            _tasks = MaskAnswers(await tasksTask);
             _subjectNames = subjects.ToDictionary(subject => subject.Id, subject => subject.Name);
 
             PopulateFilters(subjects);
@@ -221,7 +273,7 @@ public sealed class CatalogControl : UserControl
             if (IsDisposed || requestId != _filterRequestId)
                 return;
 
-            RenderCards(tasks);
+            RenderCards(MaskAnswers(tasks));
         }
         catch (Exception ex)
         {
@@ -229,6 +281,18 @@ public sealed class CatalogControl : UserControl
             if (!IsDisposed && requestId == _filterRequestId)
                 SetStatus("Не удалось применить фильтр. Проверьте локальную базу данных.");
         }
+    }
+
+    // ТЗ FR-07: ученик не должен получать правильные ответы и решения.
+    private IReadOnlyList<TaskDto> MaskAnswers(IReadOnlyList<TaskDto> tasks)
+    {
+        if (string.Equals(_host.UserRole, "Teacher", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(_host.UserRole, "Admin", StringComparison.OrdinalIgnoreCase))
+        {
+            return tasks;
+        }
+
+        return tasks.Select(task => task with { Answer = null, Solution = null }).ToList();
     }
 
     private void RenderCards(IEnumerable<TaskDto> tasks)
@@ -284,6 +348,206 @@ public sealed class CatalogControl : UserControl
                     _displayedTasks.Count > 0 && _host.AuthenticatedUserId.HasValue;
             }
         }
+    }
+
+    // Экспорт выбранного учителем варианта в файл .vpr (картинки упаковываются в архив).
+    private async Task ExportVariantAsync()
+    {
+        IReadOnlyList<VariantDto> variants;
+        MaiTheme.SetLoadingState(this, true, "Загрузка списка вариантов...");
+        try
+        {
+            variants = await _repository.GetAllVariantsAsync();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            MaiTheme.SetLoadingState(this, false);
+            MaiTheme.ShowErrorModal("Не удалось загрузить список вариантов. Проверьте локальную базу данных.");
+            return;
+        }
+        finally
+        {
+            if (!IsDisposed)
+                MaiTheme.SetLoadingState(this, false);
+        }
+
+        if (variants.Count == 0)
+        {
+            MessageBox.Show(
+                this,
+                "В базе пока нет вариантов для экспорта. Сначала создайте вариант в конструкторе.",
+                "Нет вариантов",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return;
+        }
+
+        var selected = PromptForVariant(variants);
+        if (selected is null)
+            return;
+
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Экспорт варианта ВПР",
+            Filter = "Файл ВПР (*.vpr)|*.vpr",
+            FileName = MakeSafeFileName(selected.Name) + ".vpr",
+            AddExtension = true,
+            OverwritePrompt = true
+        };
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        MaiTheme.SetLoadingState(this, true, "Сохранение варианта...");
+        try
+        {
+            var savedPath = await _host.VariantService.ExportToFileAsync(selected.Id, dialog.FileName);
+            MaiTheme.SetLoadingState(this, false);
+            MessageBox.Show(
+                this,
+                $"Вариант «{selected.Name}» экспортирован.{Environment.NewLine}{savedPath}",
+                "Экспорт завершён",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            MaiTheme.SetLoadingState(this, false);
+            MaiTheme.ShowErrorModal($"Не удалось экспортировать вариант: {ex.Message}");
+        }
+        finally
+        {
+            if (!IsDisposed)
+                MaiTheme.SetLoadingState(this, false);
+        }
+    }
+
+    // Импорт варианта из .vpr: вариант, задания и картинки добавляются в локальную базу.
+    private async Task ImportVariantAsync()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Импорт варианта ВПР",
+            Filter = "Файлы ВПР (*.vpr)|*.vpr|Все файлы (*.*)|*.*",
+            CheckFileExists = true
+        };
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        MaiTheme.SetLoadingState(this, true, "Импорт варианта...");
+        try
+        {
+            await _host.VariantService.ImportFromFileAsync(dialog.FileName);
+            MaiTheme.SetLoadingState(this, false);
+            await LoadCatalogAsync();
+            MessageBox.Show(
+                this,
+                "Вариант импортирован и добавлен в базу.",
+                "Импорт завершён",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            MaiTheme.SetLoadingState(this, false);
+            MaiTheme.ShowErrorModal($"Не удалось импортировать вариант: {ex.Message}");
+        }
+        finally
+        {
+            if (!IsDisposed)
+                MaiTheme.SetLoadingState(this, false);
+        }
+    }
+
+    private static string MakeSafeFileName(string value)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var builder = new System.Text.StringBuilder(value.Length);
+        foreach (var symbol in value)
+            builder.Append(invalid.Contains(symbol) ? '_' : symbol);
+
+        var result = builder.ToString().Trim();
+        return result.Length == 0 ? "variant" : result;
+    }
+
+    // Модальное окно выбора варианта: экспортируется выбранный, а не первый из списка.
+    private VariantDto? PromptForVariant(IReadOnlyList<VariantDto> variants)
+    {
+        using var dialog = new Form
+        {
+            Text = "Выбор варианта для экспорта",
+            Size = new Size(600, 460),
+            StartPosition = FormStartPosition.CenterParent,
+            MinimizeBox = false,
+            MaximizeBox = false,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            BackColor = Color.White,
+            Padding = new Padding(16),
+            ShowInTaskbar = false
+        };
+
+        var list = new ListBox
+        {
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 11),
+            IntegralHeight = false,
+            AccessibleName = "Список вариантов для экспорта"
+        };
+        foreach (var variant in variants)
+            list.Items.Add(new VariantOption(variant));
+        if (list.Items.Count > 0)
+            list.SelectedIndex = 0;
+
+        var okButton = new Button
+        {
+            Text = "Экспортировать",
+            DialogResult = DialogResult.OK,
+            AutoSize = true,
+            MinimumSize = new Size(150, 40),
+            Font = new Font("Segoe UI Semibold", 10, FontStyle.Bold),
+            BackColor = Turquoise,
+            ForeColor = Color.White,
+            FlatStyle = FlatStyle.Flat,
+            Margin = new Padding(8, 0, 0, 0)
+        };
+        okButton.FlatAppearance.BorderSize = 0;
+
+        var cancelButton = new Button
+        {
+            Text = "Отмена",
+            DialogResult = DialogResult.Cancel,
+            AutoSize = true,
+            MinimumSize = new Size(110, 40),
+            Font = new Font("Segoe UI", 10),
+            ForeColor = DarkText,
+            FlatStyle = FlatStyle.Flat
+        };
+        cancelButton.FlatAppearance.BorderColor = Turquoise;
+
+        var buttons = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Bottom,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = false,
+            Height = 56,
+            BackColor = Color.White,
+            Padding = new Padding(0, 8, 0, 0)
+        };
+        buttons.Controls.Add(okButton);
+        buttons.Controls.Add(cancelButton);
+
+        dialog.Controls.Add(list);
+        dialog.Controls.Add(buttons);
+        dialog.AcceptButton = okButton;
+        dialog.CancelButton = cancelButton;
+
+        return dialog.ShowDialog(this) == DialogResult.OK && list.SelectedItem is VariantOption option
+            ? option.Variant
+            : null;
     }
 
     private Control CreateTaskCard(TaskDto task)
@@ -446,5 +710,11 @@ public sealed class CatalogControl : UserControl
     private sealed record ModeFilterOption(TestMode Mode, string Name)
     {
         public override string ToString() => Name;
+    }
+
+    private sealed record VariantOption(VariantDto Variant)
+    {
+        public override string ToString() =>
+            $"{Variant.Name} — {Variant.SubjectName}, заданий: {Variant.TaskCount}, {Variant.TimeLimit} мин";
     }
 }
