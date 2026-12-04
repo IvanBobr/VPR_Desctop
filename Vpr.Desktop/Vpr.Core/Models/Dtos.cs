@@ -21,3 +21,6 @@ public record TaskDto(
 public record TaskFilter(
     Guid? SubjectId = null, Guid? TopicId = null,
     int? Grade = null, string? SearchText = null);
+
+// Завершённая попытка для личного кабинета: дата, набранный балл и максимум баллов варианта.
+public record AttemptResultDto(DateTimeOffset Date, int Score, int MaxScore);

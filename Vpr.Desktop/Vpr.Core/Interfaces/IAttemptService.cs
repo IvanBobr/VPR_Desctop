@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
+using Vpr.Core.Models;
 
 namespace Vpr.Core.Interfaces
 {
@@ -8,5 +10,8 @@ namespace Vpr.Core.Interfaces
         Task<Guid> StartAttemptAsync(Guid userId, Guid variantId);
         Task SaveAnswerAsync(Guid attemptId, Guid taskId, string value, string answerText = "");
         Task<int> FinishAttemptAsync(Guid attemptId);
+
+        // Завершённые попытки пользователя, новые сверху.
+        Task<IReadOnlyList<AttemptResultDto>> GetUserAttemptsAsync(Guid userId);
     }
 }

@@ -1,8 +1,10 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Vpr.Core.Interfaces;
+using Vpr.Core.Models;
 using Vpr.Data.Entities;
 
 namespace Vpr.Data.Services
@@ -99,6 +101,43 @@ namespace Vpr.Data.Services
 
             await context.SaveChangesAsync();
             return score;
+        }
+
+        public async Task<IReadOnlyList<AttemptResultDto>> GetUserAttemptsAsync(Guid userId)
+        {
+            await using var context = await _contextFactory.CreateDbContextAsync();
+
+            // Только завершённые попытки. Сортировка по дате делается в памяти:
+            // SQLite не умеет ORDER BY по DateTimeOffset.
+            var attempts = await context.Attempts
+                .AsNoTracking()
+                .Where(a => a.UserId == userId && a.Score != null)
+                .ToListAsync();
+
+            if (attempts.Count == 0)
+                return Array.Empty<AttemptResultDto>();
+
+            // Максимум баллов = число заданий в варианте этой попытки.
+            var variantIds = attempts.Select(a => a.VariantId).Distinct().ToList();
+            var maxScores = await context.Variants
+                .AsNoTracking()
+                .Where(v => variantIds.Contains(v.Id))
+                .Select(v => new { v.Id, Count = v.Tasks.Count })
+                .ToDictionaryAsync(x => x.Id, x => x.Count);
+
+            return attempts
+                .Select(a => new
+                {
+                    Date = a.FinishedAt ?? a.StartedAt,
+                    a.Score,
+                    a.VariantId
+                })
+                .OrderByDescending(a => a.Date)
+                .Select(a => new AttemptResultDto(
+                    a.Date,
+                    a.Score!.Value,
+                    maxScores.TryGetValue(a.VariantId, out var max) ? max : 0))
+                .ToList();
         }
     }
 }

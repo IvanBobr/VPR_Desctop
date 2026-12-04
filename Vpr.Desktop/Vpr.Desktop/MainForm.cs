@@ -6,6 +6,10 @@ namespace Vpr.Desktop;
 
 public partial class MainForm : Form
 {
+    private const string RoleStudent = "Student";
+    private const string RoleTeacher = "Teacher";
+    private const string RoleAdmin = "Admin";
+
     private Panel _contentPanel;
     private Panel _menu;
 
@@ -14,6 +18,7 @@ public partial class MainForm : Form
     public IUserService UserService { get; }
     public IAttemptService AttemptService { get; }
     public Guid? AuthenticatedUserId { get; private set; }
+    public string? UserRole { get; private set; }
 
     public MainForm(
         ITaskRepository repository,
@@ -23,12 +28,12 @@ public partial class MainForm : Form
         Repository = repository ?? throw new ArgumentNullException(nameof(repository));
         UserService = userService ?? throw new ArgumentNullException(nameof(userService));
         AttemptService = attemptService ?? throw new ArgumentNullException(nameof(attemptService));
-        
+
         Text = "ВПР.СП";
         Size = new Size(1280, 720);
         StartPosition = FormStartPosition.CenterScreen;
 
-        // 1. Создаем боковое меню (ОДИН РАЗ)
+        // 1. Создаем боковое меню (ОДИН РАЗ). Кнопки добавляются при входе, по роли.
         _menu = new Panel
         {
             Dock = DockStyle.Left,
@@ -37,13 +42,6 @@ public partial class MainForm : Form
             Visible = false
         };
 
-        var btnCatalog = CreateMenuButton("Каталог");
-        btnCatalog.Click += (s, e) => ShowScreen(new CatalogControl(this, Repository));
-        var btnStartTest = CreateMenuButton("Пройти тест");
-        btnStartTest.Click += async (s, e) => await StartDefaultTestAsync(btnStartTest);
-        _menu.Controls.Add(btnStartTest);
-        _menu.Controls.Add(btnCatalog);
-
         // 2. Создаем рабочую область (ОДИН РАЗ)
         _contentPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
 
@@ -51,13 +49,15 @@ public partial class MainForm : Form
         Controls.Add(_contentPanel);
         Controls.Add(_menu);
 
-        // 4. При запуске показываем экран Входа (как сделал Копилот)
+        // 4. При запуске показываем экран Входа
         ShowScreen(new LoginControl(this, UserService));
     }
 
-    public void SetAuthenticatedUser(Guid userId)
+    public void SetAuthenticatedUser(Guid userId, string? role)
     {
         AuthenticatedUserId = userId;
+        UserRole = role;
+        BuildMenu();
     }
 
     public void ShowScreen(UserControl screen)
@@ -67,6 +67,56 @@ public partial class MainForm : Form
         _contentPanel.Controls.Clear();
         screen.Dock = DockStyle.Fill;
         _contentPanel.Controls.Add(screen);
+    }
+
+    private bool IsRole(string role) =>
+        string.Equals(UserRole, role, StringComparison.OrdinalIgnoreCase);
+
+    // Ученик: Каталог, Пройти тест, Кабинет. Учитель: Каталог, Конструктор. Админ: Каталог, Админка.
+    private void BuildMenu()
+    {
+        foreach (var old in _menu.Controls.Cast<Control>().ToList())
+        {
+            _menu.Controls.Remove(old);
+            old.Dispose();
+        }
+
+        if (AuthenticatedUserId is not Guid userId)
+            return;
+
+        var items = new List<Button>();
+
+        var btnCatalog = CreateMenuButton("Каталог");
+        btnCatalog.Click += (s, e) => ShowScreen(new CatalogControl(this, Repository));
+        items.Add(btnCatalog);
+
+        if (IsRole(RoleStudent))
+        {
+            var btnStartTest = CreateMenuButton("Пройти тест");
+            btnStartTest.Click += async (s, e) => await StartDefaultTestAsync(btnStartTest);
+            items.Add(btnStartTest);
+
+            var btnCabinet = CreateMenuButton("Кабинет");
+            btnCabinet.Click += (s, e) => ShowScreen(new CabinetControl(userId, AttemptService));
+            items.Add(btnCabinet);
+        }
+        else if (IsRole(RoleTeacher))
+        {
+            var btnBuilder = CreateMenuButton("Конструктор");
+            btnBuilder.Click += (s, e) => ShowScreen(new VariantBuilderControl(this, Repository));
+            items.Add(btnBuilder);
+        }
+        else if (IsRole(RoleAdmin))
+        {
+            var btnAdmin = CreateMenuButton("Админка");
+            btnAdmin.Click += (s, e) => ShowScreen(new AdminControl(Repository));
+            items.Add(btnAdmin);
+        }
+
+        // Dock = Top: кнопка, добавленная последней, оказывается сверху,
+        // поэтому добавляем в обратном порядке, чтобы «Каталог» был первым.
+        for (var i = items.Count - 1; i >= 0; i--)
+            _menu.Controls.Add(items[i]);
     }
 
     public async Task OpenTestAsync(IReadOnlyList<TaskDto> tasks, TestMode mode)

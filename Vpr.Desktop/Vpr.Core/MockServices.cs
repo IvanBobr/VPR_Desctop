@@ -33,4 +33,15 @@ public class MockTaskRepository : ITaskRepository
 
         return Task.FromResult(variantId);
     }
+
+    public Task<Guid> CreateVariantAsync(
+        string name,
+        Guid subjectId,
+        string createdBy,
+        int timeLimit,
+        IReadOnlyCollection<Guid> taskIds,
+        CancellationToken ct = default)
+    {
+        return Task.FromResult(Guid.NewGuid());
+    }
 }

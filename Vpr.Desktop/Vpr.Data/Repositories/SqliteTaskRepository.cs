@@ -101,4 +101,47 @@ public sealed class SqliteTaskRepository : ITaskRepository
         await db.SaveChangesAsync(ct);
         return variant.Id;
     }
+
+    public async Task<Guid> CreateVariantAsync(
+        string name,
+        Guid subjectId,
+        string createdBy,
+        int timeLimit,
+        IReadOnlyCollection<Guid> taskIds,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(taskIds);
+
+        var ids = taskIds.Distinct().ToList();
+        if (ids.Count == 0)
+            throw new ArgumentException("Вариант должен содержать хотя бы одно задание.", nameof(taskIds));
+
+        await using var db = new AppDbContext(_options);
+
+        var subjectExists = await db.Subjects.AnyAsync(item => item.Id == subjectId, ct);
+        if (!subjectExists)
+            throw new InvalidOperationException($"Предмет с идентификатором {subjectId} не найден.");
+
+        // Берём только задания выбранного предмета: у варианта один предмет.
+        var tasks = await db.Tasks
+            .Where(task => task.SubjectId == subjectId && ids.Contains(task.Id))
+            .ToListAsync(ct);
+        if (tasks.Count != ids.Count)
+            throw new InvalidOperationException("Некоторые выбранные задания не найдены или относятся к другому предмету.");
+
+        var variant = new Entities.Variant
+        {
+            Id = Guid.NewGuid(),
+            Name = name.Trim(),
+            SubjectId = subjectId,
+            CreateBy = createdBy,
+            TimeLimit = timeLimit,
+            Tasks = tasks
+        };
+
+        db.Variants.Add(variant);
+        await db.SaveChangesAsync(ct);
+        return variant.Id;
+    }
 }

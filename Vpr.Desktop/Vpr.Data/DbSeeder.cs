@@ -18,6 +18,7 @@ namespace Vpr.Data
             await context.Database.MigrateAsync();
 
             await SeedUsersAsync(context);
+            await EnsureAdminAsync(context);
             await SeedTasksFromJsonAsync(context, jsonFilePath);
             await EnsureDemoVariantAsync(context);
         }
@@ -95,6 +96,26 @@ namespace Vpr.Data
             };
 
             await context.Users.AddRangeAsync(student, teacher);
+            await context.SaveChangesAsync();
+        }
+
+        // Отдельно от SeedUsersAsync: тот выходит, если в базе уже есть пользователи,
+        // и админ не появился бы в уже существующей базе.
+        private static async Task EnsureAdminAsync(AppDbContext context)
+        {
+            if (await context.Users.AnyAsync(u => u.Role == "Admin" || u.Login == "admin"))
+                return;
+
+            var admin = new User
+            {
+                Id = Guid.NewGuid(),
+                Login = "admin",
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword("admin123"),
+                Role = "Admin",
+                DisplayName = "Администратор"
+            };
+
+            await context.Users.AddAsync(admin);
             await context.SaveChangesAsync();
         }
 
