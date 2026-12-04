@@ -112,7 +112,7 @@ public sealed class LoginControl : UserControl
                 return;
             }
 
-            _host.SetAuthenticatedUser(userId.Value);
+            _host.SetAuthenticatedUser(userId.Id);
             _host.ShowScreen(new CatalogControl(
                 _host,
                 _host.Repository));
