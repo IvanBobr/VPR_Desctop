@@ -144,4 +144,64 @@ public sealed class SqliteTaskRepository : ITaskRepository
         await db.SaveChangesAsync(ct);
         return variant.Id;
     }
+
+    public async Task<IReadOnlyList<VariantDto>> GetCustomVariantsAsync(
+        CancellationToken ct = default)
+    {
+        await using var db = new AppDbContext(_options);
+
+        // Демо-варианты создаёт система (CreateBy = "system"), ученику показываем варианты учителей.
+        var variants = await db.Variants
+            .AsNoTracking()
+            .Where(variant => variant.CreateBy != "system")
+            .Select(variant => new
+            {
+                variant.Id,
+                variant.Name,
+                variant.SubjectId,
+                variant.TimeLimit,
+                TaskCount = variant.Tasks.Count
+            })
+            .ToListAsync(ct);
+
+        var subjectNames = await db.Subjects
+            .AsNoTracking()
+            .ToDictionaryAsync(subject => subject.Id, subject => subject.Name, ct);
+
+        return variants
+            .OrderBy(variant => variant.Name)
+            .Select(variant => new VariantDto(
+                variant.Id,
+                variant.Name,
+                subjectNames.TryGetValue(variant.SubjectId, out var subjectName) ? subjectName : "—",
+                variant.TimeLimit,
+                variant.TaskCount))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<TaskDto>> GetVariantTasksAsync(
+        Guid variantId,
+        CancellationToken ct = default)
+    {
+        await using var db = new AppDbContext(_options);
+
+        return await db.Variants
+            .AsNoTracking()
+            .Where(variant => variant.Id == variantId)
+            .SelectMany(variant => variant.Tasks)
+            .OrderBy(task => task.Grade)
+            .ThenBy(task => task.Text)
+            .Select(task => new TaskDto(
+                task.Id,
+                task.SubjectId,
+                task.TopicId,
+                task.Grade,
+                task.Type,
+                task.Text,
+                task.Answer,
+                task.ImageName,
+                task.Solution,
+                task.SolutionImageName))
+            .ToListAsync(ct);
+    }
 }

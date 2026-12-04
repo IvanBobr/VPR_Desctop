@@ -119,24 +119,23 @@ namespace Vpr.Data.Services
 
             // Максимум баллов = число заданий в варианте этой попытки.
             var variantIds = attempts.Select(a => a.VariantId).Distinct().ToList();
-            var maxScores = await context.Variants
+            var variants = await context.Variants
                 .AsNoTracking()
                 .Where(v => variantIds.Contains(v.Id))
-                .Select(v => new { v.Id, Count = v.Tasks.Count })
-                .ToDictionaryAsync(x => x.Id, x => x.Count);
+                .Select(v => new { v.Id, v.Name, TaskCount = v.Tasks.Count })
+                .ToDictionaryAsync(x => x.Id);
 
             return attempts
-                .Select(a => new
+                .OrderByDescending(a => a.FinishedAt ?? a.StartedAt)
+                .Select(a =>
                 {
-                    Date = a.FinishedAt ?? a.StartedAt,
-                    a.Score,
-                    a.VariantId
+                    variants.TryGetValue(a.VariantId, out var variant);
+                    return new AttemptResultDto(
+                        a.FinishedAt ?? a.StartedAt,
+                        a.Score!.Value,
+                        variant?.TaskCount ?? 0,
+                        variant?.Name ?? "—");
                 })
-                .OrderByDescending(a => a.Date)
-                .Select(a => new AttemptResultDto(
-                    a.Date,
-                    a.Score!.Value,
-                    maxScores.TryGetValue(a.VariantId, out var max) ? max : 0))
                 .ToList();
         }
     }

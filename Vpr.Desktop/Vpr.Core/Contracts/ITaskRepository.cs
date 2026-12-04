@@ -16,4 +16,10 @@ public interface ITaskRepository
         int timeLimit,
         IReadOnlyCollection<Guid> taskIds,
         CancellationToken ct = default);
+
+    // Варианты, созданные учителями (демо-варианты системы не включаются).
+    Task<IReadOnlyList<VariantDto>> GetCustomVariantsAsync(CancellationToken ct = default);
+
+    // Задания конкретного варианта.
+    Task<IReadOnlyList<TaskDto>> GetVariantTasksAsync(Guid variantId, CancellationToken ct = default);
 }

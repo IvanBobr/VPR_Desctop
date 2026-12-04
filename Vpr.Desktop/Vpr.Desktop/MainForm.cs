@@ -97,7 +97,7 @@ public partial class MainForm : Form
             items.Add(btnStartTest);
 
             var btnCabinet = CreateMenuButton("Кабинет");
-            btnCabinet.Click += (s, e) => ShowScreen(new CabinetControl(userId, AttemptService));
+            btnCabinet.Click += (s, e) => ShowScreen(new CabinetControl(this, userId));
             items.Add(btnCabinet);
         }
         else if (IsRole(RoleTeacher))
@@ -134,6 +134,19 @@ public partial class MainForm : Form
             .ToList();
 
         ShowScreen(new TestControl(this, userId, variantId, testTasks, AttemptService, mode));
+    }
+
+    // Запускает тест по конкретному варианту (например, созданному учителем).
+    public async Task OpenVariantAsync(Guid variantId)
+    {
+        if (AuthenticatedUserId is not Guid userId)
+            throw new InvalidOperationException("Для прохождения теста необходимо войти в систему.");
+
+        var tasks = (await Repository.GetVariantTasksAsync(variantId)).ToList();
+        if (tasks.Count == 0)
+            throw new InvalidOperationException("В выбранном варианте нет заданий.");
+
+        ShowScreen(new TestControl(this, userId, variantId, tasks, AttemptService, TestMode.Exam));
     }
 
     private async Task StartDefaultTestAsync(Button button)
