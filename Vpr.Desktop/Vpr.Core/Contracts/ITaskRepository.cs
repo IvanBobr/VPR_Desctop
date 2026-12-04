@@ -1,0 +1,24 @@
+﻿using Vpr.Core.Models;
+
+namespace Vpr.Core.Contracts;
+
+public interface ITaskRepository
+{
+    Task<IReadOnlyList<TaskDto>> GetTasksAsync(TaskFilter filter, CancellationToken ct = default);
+    Task<IReadOnlyList<SubjectDto>> GetSubjectsAsync(CancellationToken ct = default);
+    Task<Guid> GetOrCreateDemoVariantAsync(Guid subjectId, CancellationToken ct = default);
+
+    Task<Guid> CreateVariantAsync(
+        string name,
+        Guid subjectId,
+        string createdBy,
+        int timeLimit,
+        IReadOnlyCollection<Guid> taskIds,
+        CancellationToken ct = default);
+
+    // Варианты, созданные учителями (демо-варианты системы не включаются).
+    Task<IReadOnlyList<VariantDto>> GetCustomVariantsAsync(CancellationToken ct = default);
+
+    // Задания конкретного варианта.
+    Task<IReadOnlyList<TaskDto>> GetVariantTasksAsync(Guid variantId, CancellationToken ct = default);
+}
